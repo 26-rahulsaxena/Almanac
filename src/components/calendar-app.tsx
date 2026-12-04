@@ -24,7 +24,7 @@ import type { AwayKind } from "@/lib/away";
 import { EMPTY_PROFILE, type Profile } from "@/lib/profile";
 import { PrioritiesPanel, type PriorityAction } from "./priorities-panel";
 import { AddCalendarHelp } from "./add-calendar";
-import { MailFinds } from "./mail-finds";
+import { MailFinds, SkippedFinds } from "./mail-finds";
 import { type TileTarget } from "./today-tiles";
 import { Home } from "./home";
 import { Modal, Review } from "./coach";
@@ -420,7 +420,18 @@ export function CalendarApp({
   );
 
   // Priorities: beside Home's list on wide screens, their own tab on phones: levels, Doing, Later, Done.
-  const priorityDetails = <PrioritiesPanel items={priorities} onAction={priorityAction} />;
+  const priorityDetails = <PrioritiesPanel items={priorities} onAction={priorityAction} onOrder={priorityOrder} />;
+  // The Email tab: what's waiting (or that nothing is), then the skipped ones, folded.
+  const mailBody = (
+    <>
+      {mailCount === 0 ? (
+        <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-muted">{NO_MAIL}</p>
+      ) : (
+        <MailFinds version={gen} onCalendarChange={() => setGen((g) => g + 1)} onCount={setMailCount} />
+      )}
+      <SkippedFinds version={gen} waiting={mailCount} onChange={() => setGen((g) => g + 1)} />
+    </>
+  );
 
   // A tile on Home: the section it's about (wide screens: Calendar or Email in Home's place, To-do over it).
   function openFromToday(t: TileTarget) {
@@ -652,6 +663,15 @@ export function CalendarApp({
     } catch (err) {
       setPriorities(before);
       throw err;
+    }
+  }
+
+  // Your own order in Priorities, shown at once; saved when a card is let go (a failed save only loses the order).
+  function priorityOrder(keys: string[], save: boolean) {
+    const rank = new Map(keys.map((k, i) => [k, i]));
+    setPriorities((list) => list && list.map((x) => ({ ...x, rank: rank.get(x.key) })));
+    if (save) {
+      fetch("/api/priorities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "order", keys }) }).catch(() => {});
     }
   }
 
@@ -1235,11 +1255,7 @@ export function CalendarApp({
         ) : wide && section === "mail" && !searching ? (
           <div className="mx-auto max-w-2xl space-y-4 pb-24">
             <h1 className="font-serif text-4xl">Email</h1>
-            {mailCount === 0 ? (
-              <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-muted">{NO_MAIL}</p>
-            ) : (
-              <MailFinds version={gen} onCalendarChange={() => setGen((g) => g + 1)} onCount={setMailCount} />
-            )}
+            {mailBody}
           </div>
         ) : (
         <main className="grid min-w-0 items-start gap-4 lg:h-[calc(100dvh-5rem)] lg:items-stretch">
@@ -1345,11 +1361,7 @@ export function CalendarApp({
               ) : tab === "priorities" ? (
                 priorityDetails
               ) : tab === "mail" ? (
-                mailCount === 0 ? (
-                  <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-muted">{NO_MAIL}</p>
-                ) : (
-                  <MailFinds version={gen} onCalendarChange={() => setGen((g) => g + 1)} onCount={setMailCount} />
-                )
+                <div className="space-y-4">{mailBody}</div>
               ) : (
                 <TodoBody
                   version={gen}

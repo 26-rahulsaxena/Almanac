@@ -9,12 +9,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 
 // GET /api/mail → what was found in your email and is waiting for Add / Not now (Ask-first mode).
-export async function GET() {
+// ?skipped=1 → the ones you answered Not now that are still to come.
+export async function GET(req: Request) {
   const u = await me((await auth())?.user?.id);
   if (!u) return fail("signin", 401);
-  return Response.json(await waitingFinds(u.id));
+  return Response.json(await waitingFinds(u.id, new URL(req.url).searchParams.has("skipped") ? "dismissed" : "waiting"));
 }
 
+// POST /api/mail {id, action: "restore"} → a skipped one goes back on the waiting list (answers with that list).
 // POST /api/mail {id, action: "add" | "dismiss", start?: ISO, invite?: boolean} → answers with the fresh list. invite:
 // send the sender a calendar invite (meetings and calls). start: the time you
 // picked, in place of the one Almanac suggested: a meeting or call keeps its length; a deadline or request is due then.
@@ -23,7 +25,11 @@ export async function POST(req: Request) {
   const u = await me(session?.user?.id);
   if (!u) return fail("signin", 401);
   const b = await req.json().catch(() => null);
-  if (!UUID.test(b?.id ?? "") || !["add", "dismiss"].includes(b?.action)) return fail("Invalid request");
+  if (!UUID.test(b?.id ?? "") || !["add", "dismiss", "restore"].includes(b?.action)) return fail("Invalid request");
+  if (b.action === "restore") {
+    await sql`update mail_finds set status = 'waiting' where id = ${b.id} and user_id = ${u.id} and status = 'dismissed' and start_at > now()`;
+    return Response.json(await waitingFinds(u.id));
+  }
   const start = b.start === undefined ? null : new Date(typeof b.start === "string" ? b.start : NaN);
   if (start && (isNaN(+start) || +start < Date.now() - 60_000 || +start > Date.now() + 400 * 86_400_000)) return fail("Pick a time that's still to come.");
   try {

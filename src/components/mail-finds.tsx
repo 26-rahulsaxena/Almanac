@@ -209,6 +209,55 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
   );
 }
 
+// "Skipped · N": the cards you answered Not now that are still to come (kept 30 days), folded away. Bring back puts
+// one back in the list above, where Add, Change and Invite work as before. waiting: how many are in that list, so
+// this refreshes after a Not now; onChange: after Bring back.
+export function SkippedFinds({ version, waiting, onChange }: { version: number; waiting: number | null; onChange: () => void }) {
+  const [list, setList] = useState<Find[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/mail?skipped=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((l: Find[] | null) => l && setList(l))
+      .catch(() => {});
+  }, [version, waiting]);
+
+  async function restore(id: string) {
+    setBusy(id);
+    try {
+      const r = await fetch("/api/mail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action: "restore" }) });
+      if (r.ok) onChange();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!list?.length) return null;
+  return (
+    <details className="group rounded-2xl border border-line bg-surface p-4">
+      <summary className="cursor-pointer list-none font-mono text-[10px] uppercase tracking-[0.25em] text-muted hover:text-ink">
+        <span className="inline-block transition-transform group-open:rotate-90">›</span> Skipped · {list.length}
+      </summary>
+      <ul className="mt-3 space-y-3">
+        {list.map((f) => (
+          <li key={f.id} className="flex items-start gap-3 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="break-words font-medium leading-snug">{f.title}</p>
+              <p className="mt-0.5 break-words text-xs text-muted">
+                {when(f)} · from {f.sender}
+              </p>
+            </div>
+            <button type="button" disabled={!!busy} onClick={() => restore(f.id)} className="shrink-0 rounded-full border border-line px-3 py-1 text-xs hover:border-ink/40 disabled:opacity-50">
+              {busy === f.id ? "Bringing back…" : "Bring back"}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 // Settings → Planning: "Read my email". gmail: Google has allowed reading it; on: switched on.
 // gmail: at least one connected account lets Almanac read its Gmail. With more than one account, each is listed:
 // read, or Allow (Google asks for that account's Gmail).

@@ -1,9 +1,9 @@
 "use client";
-import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
+import { useState, type ReactNode } from "react";
 import type { Priority } from "@/lib/priorities";
 import { Emph } from "./coach";
-import { doNow, latestSafe, laterOptions, RED_DAYS, SEVERITIES, WINDOW_DAYS, type Severity } from "@/lib/priority";
+import { doNow, latestSafe, laterOptions, RED_DAYS, SEVERITIES, WINDOW_DAYS, withOrder, type Severity } from "@/lib/priority";
 
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 export const sevColor = (s: Severity) => `var(--sev-${s})`;
@@ -18,6 +18,8 @@ export type PriorityAction =
 type Props = {
   items: Priority[] | null;
   onAction: (p: Priority, a: PriorityAction) => Promise<void>;
+  // Your own order: the open cards' keys in order ([] = by date); save: false while a card is still being dragged.
+  onOrder?: (keys: string[], save: boolean) => void;
 };
 
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -40,8 +42,8 @@ export function SeverityChip({ severity }: { severity: Severity }) {
 }
 
 // "Your priorities", always beside the calendar: the next 30 days in Do now and Do later (rules in doNow), each by
-// date, soonest first, then what is done; with Doing / Later / Done.
-export function PrioritiesPanel({ items, onAction }: Props) {
+// date, soonest first, or in the order you dragged them to (withOrder); then what is done. With Doing / Later / Done.
+export function PrioritiesPanel({ items, onAction, onOrder }: Props) {
   const [showLow, setShowLow] = useState(false);
   const open = items?.filter((p) => p.status !== "done") ?? [];
   // Low-priority items (gym, a walk…) fold away so the list stays about what matters; never what someone asked of you by email.
@@ -52,10 +54,13 @@ export function PrioritiesPanel({ items, onAction }: Props) {
     .sort((a, b) => +new Date(a.due) - +new Date(b.due));
   const now = new Date();
   const groups: [string, Priority[]][] = [
-    ["Do now", shown?.filter((p) => p.status !== "done" && doNow(p, now)) ?? []],
-    ["Do later", shown?.filter((p) => p.status !== "done" && !doNow(p, now)) ?? []],
+    ["Do now", withOrder(shown?.filter((p) => p.status !== "done" && doNow(p, now)) ?? [])],
+    ["Do later", withOrder(shown?.filter((p) => p.status !== "done" && !doNow(p, now)) ?? [])],
     ["Done", shown?.filter((p) => p.status === "done") ?? []],
   ];
+  // The open cards' keys as shown, with one section's new order put in.
+  const keysWith = (label: string, keys?: string[]) => groups.slice(0, 2).flatMap(([l, list]) => (l === label && keys ? keys : list.map((p) => p.key)));
+  const ordered = items?.some((p) => p.rank !== undefined);
 
   return (
     <section
@@ -75,43 +80,117 @@ export function PrioritiesPanel({ items, onAction }: Props) {
                 : open.length
                   ? `${open.length} in the next ${WINDOW_DAYS} days`
                   : `Nothing coming up in the next ${WINDOW_DAYS} days.`}
+              {ordered && onOrder && (
+                <>
+                  {" · "}
+                  <button type="button" onClick={() => onOrder([], true)} className="underline hover:text-ink">
+                    Back to date order
+                  </button>
+                </>
+              )}
             </p>
           </div>
         </div>
 
-        <ol className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 lg:pb-28">
-          <AnimatePresence initial={false}>
-            {groups.flatMap(([label, list]) => !list.length ? [] : [
-              <motion.li key={label} layout className={`font-mono text-[10px] uppercase tracking-[0.25em] ${label === "Do now" ? "text-accent" : "text-muted"}`}>
-                <h3>{label} · {list.length}</h3>
-              </motion.li>,
-              ...list.map((p, i) => (
-              <motion.li
-                key={p.key}
-                layout
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: p.status === "done" ? 0.55 : 1, y: 0 }}
-                exit={{ opacity: 0, x: -24 }}
-                transition={{ duration: 0.35, delay: Math.min(i * 0.05, 0.3), ease }}
-              >
-                <Card p={p} onAction={(a) => onAction(p, a)} />
-              </motion.li>
-            )),
-            ])}
-          </AnimatePresence>
-          {lowCount > 0 && (
-            <li>
-              <button type="button" onClick={() => setShowLow(!showLow)} aria-expanded={showLow} className="w-full rounded-2xl border border-dashed border-line py-2 text-xs text-muted hover:text-ink">
-                {showLow ? "Hide low-priority items" : `Show ${lowCount} low-priority item${lowCount === 1 ? "" : "s"}`}
-              </button>
-            </li>
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 lg:pb-28">
+          {groups.map(([label, list]) =>
+            !list.length ? null : (
+              <div key={label}>
+                <h3 className={`font-mono text-[10px] uppercase tracking-[0.25em] ${label === "Do now" ? "text-accent" : "text-muted"}`}>
+                  {label} · {list.length}
+                </h3>
+                {label === "Done" || !onOrder ? (
+                  <ol className="mt-3 space-y-4">
+                    <AnimatePresence initial={false}>
+                      {list.map((p, i) => (
+                        <motion.li
+                          key={p.key}
+                          layout
+                          initial={{ opacity: 0, y: 16 }}
+                          animate={{ opacity: p.status === "done" ? 0.55 : 1, y: 0 }}
+                          exit={{ opacity: 0, x: -24 }}
+                          transition={{ duration: 0.35, delay: Math.min(i * 0.05, 0.3), ease }}
+                        >
+                          <Card p={p} onAction={(a) => onAction(p, a)} />
+                        </motion.li>
+                      ))}
+                    </AnimatePresence>
+                  </ol>
+                ) : (
+                  // Drag a card by its handle to set your own order within this section; saved when it's let go.
+                  <Reorder.Group as="ol" axis="y" values={list.map((p) => p.key)} onReorder={(keys) => onOrder(keysWith(label, keys), false)} className="mt-3 space-y-4">
+                    <AnimatePresence initial={false}>
+                      {list.map((p, i) => (
+                        <Row
+                          key={p.key}
+                          p={p}
+                          i={i}
+                          onAction={(a) => onAction(p, a)}
+                          onSave={() => onOrder(keysWith(label), true)}
+                          onMove={(by) => {
+                            const keys = list.map((x) => x.key);
+                            if (!keys[i + by]) return;
+                            [keys[i], keys[i + by]] = [keys[i + by], keys[i]];
+                            onOrder(keysWith(label, keys), true);
+                          }}
+                        />
+                      ))}
+                    </AnimatePresence>
+                  </Reorder.Group>
+                )}
+              </div>
+            ),
           )}
-        </ol>
+          {lowCount > 0 && (
+            <button type="button" onClick={() => setShowLow(!showLow)} aria-expanded={showLow} className="w-full rounded-2xl border border-dashed border-line py-2 text-xs text-muted hover:text-ink">
+              {showLow ? "Hide low-priority items" : `Show ${lowCount} low-priority item${lowCount === 1 ? "" : "s"}`}
+            </button>
+          )}
+        </div>
     </section>
   );
 }
 
-function Card({ p, onAction }: { p: Priority; onAction: (a: PriorityAction) => Promise<void> }) {
+// An open card you can drag by its handle (or move with the arrow keys on the handle).
+function Row({ p, i, onAction, onSave, onMove }: { p: Priority; i: number; onAction: (a: PriorityAction) => Promise<void>; onSave: () => void; onMove: (by: -1 | 1) => void }) {
+  const controls = useDragControls();
+  return (
+    <Reorder.Item
+      value={p.key}
+      dragListener={false}
+      dragControls={controls}
+      onDragEnd={onSave}
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0, transition: { duration: 0.35, delay: Math.min(i * 0.05, 0.3), ease } }}
+      exit={{ opacity: 0, x: -24 }}
+      className="relative"
+    >
+      <Card
+        p={p}
+        onAction={onAction}
+        grip={
+          <button
+            type="button"
+            aria-label={`Move ${p.title}: drag, or press the up and down arrow keys`}
+            onPointerDown={(e) => controls.start(e)}
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+              e.preventDefault();
+              onMove(e.key === "ArrowUp" ? -1 : 1);
+            }}
+            className="grid size-7 cursor-grab touch-none place-items-center rounded-full text-muted hover:bg-ink/10 hover:text-ink active:cursor-grabbing"
+          >
+            <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+              {[6, 12, 18].flatMap((y) => [9, 15].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.6" />))}
+            </svg>
+          </button>
+        }
+      />
+    </Reorder.Item>
+  );
+}
+
+function Card({ p, onAction, grip }: { p: Priority; onAction: (a: PriorityAction) => Promise<void>; grip?: ReactNode }) {
   const [mode, setMode] = useState<"doing" | "later" | "done" | null>(null);
   const [picking, setPicking] = useState(false); // the four severity choices, opened from the chip
   const [more, setMore] = useState(false); // the ⋮ menu: I'm stuck, Hide
@@ -187,6 +266,7 @@ function Card({ p, onAction }: { p: Priority; onAction: (a: PriorityAction) => P
                 {left}
               </span>
             )}
+            {p.status !== "done" && grip}
             {/* The rarer actions, out of the way until asked for. */}
             {p.status !== "done" && (
               <div className="relative -mr-1.5">

@@ -1,6 +1,6 @@
 process.env.TZ = "Asia/Kolkata";
 import { describe, expect, test } from "vitest";
-import { byPriority, classify, doNow, effective, isTracked, laterOptions, latestSafe, suggest, titleKey } from "./priority";
+import { byPriority, classify, doNow, withOrder, effective, isTracked, laterOptions, latestSafe, suggest, titleKey } from "./priority";
 
 const now = new Date(2026, 10, 3, 14, 0); // Tue 3 Nov, 2 pm IST
 const inHours = (h: number) => new Date(+now + h * 3_600_000);
@@ -133,4 +133,10 @@ test("Do now: overdue or due within 2 days, or Critical/High within 7; the rest 
   expect(doNow({ severity: "medium", due: inDays(2) }, now)).toBe(false);
   expect(doNow({ severity: "high", due: inDays(6.9) }, now)).toBe(true);
   expect(doNow({ severity: "critical", due: inDays(7) }, now)).toBe(false);
+});
+
+test("your own order: dragged items keep their order, new ones land by date", () => {
+  const p = (key: string, rank?: number) => ({ key, ...(rank !== undefined && { rank }) });
+  expect(withOrder([p("a", 1), p("b"), p("c", 0)]).map((x) => x.key)).toEqual(["c", "b", "a"]);
+  expect(withOrder([p("a"), p("b")]).map((x) => x.key)).toEqual(["a", "b"]);
 });

@@ -33,10 +33,17 @@ export async function GET() {
 //   severity {severity | null}: remembered for every event with the same name (null = back to the suggestion)
 //   deadline {deadline: true | false | null}: show in / hide from Priorities      doing {minutes}
 //   later {until: ISO}           done, stuck, open (undo)
+// POST /api/priorities {action: "order", keys} → your own order (dragged cards), keys in order; [] = by date. {ok}.
 export async function POST(req: Request) {
   const u = await me();
   if (!u) return fail("signin", 401);
   const b = await req.json().catch(() => null);
+  if (b?.action === "order") {
+    const keys = b.keys;
+    if (!Array.isArray(keys) || keys.length > 300 || !keys.every((k) => typeof k === "string" && k.length <= 1400)) return fail("Invalid order");
+    await sql`update users set priority_order = ${keys} where id = ${u.id}`;
+    return Response.json({ ok: true });
+  }
   const { calendarId, eventId, action } = b ?? {};
   if (typeof calendarId !== "string" || calendarId.length > 300 || typeof eventId !== "string" || eventId.length > 1024 || !ACTIONS.includes(action)) {
     return fail("Invalid request");

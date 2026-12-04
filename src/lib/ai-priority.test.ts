@@ -59,3 +59,10 @@ test("the AI is told about the person only when they filled it in", () => {
   expect(ratingPrompt(now, IST, "Teacher / faculty. Cares most about: exams.")).toContain("About this person (what they told the app about their work; weigh items by it): Teacher / faculty. Cares most about: exams.");
   expect(ratingPrompt(now, IST)).not.toContain("About this person");
 });
+
+test("the AI is told the levels the person set themselves", () => {
+  const now = new Date("2026-11-04T05:00:00Z");
+  const p = ratingPrompt(now, IST, "", [{ title_key: 'team "sync"', severity: "low" }, { title_key: "gym", severity: "high" }]);
+  expect(p).toContain(`Levels this person set themselves (rate these and similar items the same way): "team 'sync'" low; "gym" high`);
+  expect(ratingPrompt(now, IST)).not.toContain("Levels this person set");
+});

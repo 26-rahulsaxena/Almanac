@@ -1,6 +1,6 @@
 # Almanac: email tasks and a personal workspace (plan)
 
-Agreed on 4 Dec 2026. Parts 1, 2 and 3 are live; the rest is not built yet.
+Agreed on 4 Dec 2026. Parts 1 to 4 are built; the workspace ideas are not built yet.
 
 ## Decided
 
@@ -53,6 +53,7 @@ Agreed on 4 Dec 2026. Parts 1, 2 and 3 are live; the rest is not built yet.
 - Priorities you changed are passed to the AI so its next suggestions follow them.
 - Tasks set aside with "Not now" go to a Skipped list, with an Add button.
 - Tokens: a few lines more per rating.
+- Built as: drag a card by its handle (or arrow keys on the handle) within Do now or Do later; the open cards' keys are saved in `users.priority_order` (`action: "order"` on `POST /api/priorities`) and `withOrder` in `src/lib/priority.ts` keeps that order, with new cards in their date place. "Back to date order" clears it. Up to 40 of your `severity_rules` go into `ratingPrompt`, and a change re-rates. The Email tab's folded "Skipped · N" lists Not now cards still to come (`GET /api/mail?skipped=1`); Bring back (`action: "restore"`) puts one back in the waiting list, so Add, Change and Invite work as before.
 
 ### Personal workspace ideas (all accepted)
 1. **Important people.** Mark someone (HOD, Dean, an industry contact) as Important, and their requests rank higher. Almanac also learns whose requests you deal with quickly. Uses the `people` table. Tokens: none.

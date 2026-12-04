@@ -26,6 +26,7 @@ export type Priority = {
   laterCount: number;
   from?: string; // a to-do from an email: who asked, and the email in Gmail
   link?: string;
+  rank?: number; // where you dragged it (users.priority_order); none: by date
 };
 
 // The calendarId of a to-do from an email in Priorities (its eventId is the to-do's id).
@@ -73,7 +74,7 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
   const near = +now + NEAR_DAYS * 86_400_000;
   const calendars = (await listCalendars(userId)).filter((c) => !hidden.includes(c.id));
   const calendarName = new Map(calendars.map((c) => [c.id, c.name]));
-  const [events, states, rules, todos, mailTodos] = await Promise.all([
+  const [events, states, rules, todos, mailTodos, [mine]] = await Promise.all([
     listEvents(userId, calendars.map((c) => c.id), now.toISOString(), until.toISOString()),
     sql<State[]>`select calendar_id, event_id, is_deadline, status, next_check_at, later_count from deadline_states where user_id = ${userId}`,
     sql<{ title_key: string; severity: Severity }[]>`select title_key, severity from severity_rules where user_id = ${userId}`,
@@ -84,7 +85,9 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
     sql<MailTodo[]>`
       select id, title, due_at, sender, mail_link, task_id, calendar_id, event_id from todos
       where user_id = ${userId} and not done and mail_link is not null and due_at < ${until}`,
+    sql<{ priority_order: string[] }[]>`select priority_order from users where id = ${userId}`,
   ]);
+  const rankOf = new Map((mine?.priority_order ?? []).map((k, i) => [k, i]));
   const stateOf = new Map(states.map((s) => [`${s.calendar_id}:${s.event_id}`, s]));
   const ruleOf = new Map(rules.map((r) => [r.title_key, r.severity]));
   // An email to-do's calendar block and its Google Task would be the same thing twice.
@@ -167,6 +170,7 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
     return new Map<string, Rating>();
   });
   return list
+    .map((p): Priority => (rankOf.has(p.key) ? { ...p, rank: rankOf.get(p.key) } : p))
     .map((p) => {
       const r = rated.get(`${p.key}|${p.due}`);
       if (!r || +new Date(p.due) <= +now) return p; // an overdue email to-do keeps "overdue"

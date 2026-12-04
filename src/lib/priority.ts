@@ -19,6 +19,13 @@ export function doNow(p: { severity: Severity; due: string | Date }, now: Date) 
   const days = (+new Date(p.due) - +now) / 86_400_000;
   return days < NOW_DAYS || ((p.severity === "critical" || p.severity === "high") && days < URGENT_DAYS);
 }
+// Your own order (rank, from dragging cards) over date order: ranked items take the places ranked items hold in the
+// date order, in rank order; the rest keep their places, so a new item still lands by its date.
+export function withOrder<T extends { rank?: number }>(byDate: T[]): T[] {
+  const ranked = byDate.filter((p) => p.rank !== undefined).sort((a, b) => a.rank! - b.rank!);
+  let i = 0;
+  return byDate.map((p) => (p.rank !== undefined ? ranked[i++] : p));
+}
 // "Later" must leave at least this long before the deadline.
 export const SAFETY_MS = 2 * 60 * 60_000;
 

@@ -227,10 +227,11 @@ async function senderOf(u: User, f: MailFind) {
   return m ? senderEmail(header(m.payload, "From")) : null;
 }
 
-export const waitingFinds = (userId: string) =>
+// status "dismissed": the Skipped list (Not now; kept 30 days, still to come).
+export const waitingFinds = (userId: string, status: "waiting" | "dismissed" = "waiting") =>
   sql<MailFind[]>`
     select ${sql.unsafe(FIELDS)} from mail_finds
-    where user_id = ${userId} and status = 'waiting' and start_at > now()
+    where user_id = ${userId} and status = ${status} and start_at > now()
       -- found in an account switched on in the ☰ menu (none chosen: all); null account_email is the main one
       and exists (
         select 1 from users u where u.id = mail_finds.user_id and (cardinality(u.active_accounts) = 0 or exists (

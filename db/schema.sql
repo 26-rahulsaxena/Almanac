@@ -369,3 +369,6 @@ alter table users add column if not exists task_nudge_hours smallint not null de
 alter table users add column if not exists task_day_from smallint not null default 8;
 alter table users add column if not exists task_day_to smallint not null default 21;
 alter table google_accounts add column if not exists tasks_synced_at timestamptz;
+
+-- Your own order in Priorities (dragged cards), as Priority keys; '{}' = by date. src/lib/priority.ts withOrder.
+alter table users add column if not exists priority_order text[] not null default '{}';
