@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import type { Priority } from "@/lib/priorities";
 import { Emph } from "./coach";
-import { latestSafe, laterOptions, SEVERITIES, type Severity } from "@/lib/priority";
+import { latestSafe, laterOptions, RED_DAYS, SEVERITIES, WINDOW_DAYS, type Severity } from "@/lib/priority";
 
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 export const sevColor = (s: Severity) => `var(--sev-${s})`;
@@ -39,14 +39,16 @@ export function SeverityChip({ severity }: { severity: Severity }) {
   );
 }
 
-// "Your priorities", always beside the calendar: the next 5 days, most urgent first, with Doing / Later / Done.
+// "Your priorities", always beside the calendar: the next 30 days by date, soonest first, with Doing / Later / Done.
 export function PrioritiesPanel({ items, onAction }: Props) {
   const [showLow, setShowLow] = useState(false);
   const open = items?.filter((p) => p.status !== "done") ?? [];
-  // Low-priority items (gym, a walk…) fold away so the list stays about what matters.
-  const quiet = (p: Priority) => p.severity === "low" && p.status === "open";
+  // Low-priority items (gym, a walk…) fold away so the list stays about what matters; never what someone asked of you by email.
+  const quiet = (p: Priority) => p.severity === "low" && p.status === "open" && !p.link;
   const lowCount = items?.filter(quiet).length ?? 0;
-  const shown = items?.filter((p) => showLow || !quiet(p));
+  const shown = items
+    ?.filter((p) => showLow || !quiet(p))
+    .sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || +new Date(a.due) - +new Date(b.due));
 
   return (
     <section
@@ -64,8 +66,8 @@ export function PrioritiesPanel({ items, onAction }: Props) {
               {items === null
                 ? "Reading your calendar…"
                 : open.length
-                  ? `${open.length} in the next 5 days`
-                  : "Nothing coming up in the next 5 days."}
+                  ? `${open.length} in the next ${WINDOW_DAYS} days`
+                  : `Nothing coming up in the next ${WINDOW_DAYS} days.`}
             </p>
           </div>
         </div>
@@ -136,7 +138,8 @@ function Card({ p, onAction }: { p: Priority; onAction: (a: PriorityAction) => P
   const why = cut >= 0 ? p.reason.slice(0, cut) : p.reason;
   const left = cut >= 0 ? p.reason.slice(cut + 3) : null;
   const soon = +due - +now < 3 * 3_600_000;
-  // "Deadline: submit…" → "Submit…": the chip and "Due" already say it's a deadline.
+  const red = p.category === "deadline" && p.status !== "done" && +due - +now < RED_DAYS * 86_400_000;
+  // "Deadline: submit…" → "Submit…": the chip and "Complete by" already say it's a deadline.
   const title = p.title.replace(/^(deadline|due)\s*[:–-]\s*/i, "").replace(/^./, (ch) => ch.toUpperCase());
 
   const btn = "rounded-full px-2.5 py-1 text-xs transition-colors disabled:opacity-50";
@@ -221,8 +224,8 @@ function Card({ p, onAction }: { p: Priority; onAction: (a: PriorityAction) => P
         </div>
         <h3 className={`mt-2.5 text-sm font-medium leading-snug ${p.status === "done" ? "line-through" : ""}`}>{title}</h3>
         <p className="mt-1.5 text-xs text-muted">
-          {p.category === "deadline" ? "Due" : "Starts"}{" "}
-          <span className="font-semibold text-ink">{p.allDay ? `${day(due, now)}, all day` : `${day(due, now)}, ${clock(due)}`}</span>
+          {p.category === "deadline" ? "Complete by" : "Starts"}{" "}
+          <span className={`font-semibold ${red ? "" : "text-ink"}`} style={red ? { color: "var(--sev-critical)" } : undefined}>{p.allDay ? `${day(due, now)}, all day` : `${day(due, now)}, ${clock(due)}`}</span>
         </p>
         {why && (
           <p className="mt-0.5 text-xs text-muted/80">

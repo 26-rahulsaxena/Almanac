@@ -14,7 +14,7 @@ import { FullScreenAlert } from "./full-screen-alert";
 import { syncPush } from "./notify-settings";
 import { draftFromEvent, draftFromSlot, draftMoved, EventPanel, type Form } from "./event-panel";
 import type { Priority } from "@/lib/priorities";
-import type { Severity } from "@/lib/priority";
+import { titleKey, type Severity } from "@/lib/priority";
 import { Settings } from "./settings";
 import { Welcome } from "./welcome";
 import { CreateMenu } from "./create-menu";
@@ -626,14 +626,33 @@ export function CalendarApp({
   }, [showPriorities]);
 
   async function priorityAction(p: Pick<Priority, "calendarId" | "eventId">, a: PriorityAction) {
-    const r = await fetch("/api/priorities", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ calendarId: p.calendarId, eventId: p.eventId, ...a }),
+    // Shown at once; the server's list (re-read from Google) replaces it when it answers, or the old one comes back.
+    const key = `${p.calendarId}:${p.eventId}`;
+    const before = priorities;
+    const status = a.action === "severity" || a.action === "deadline" ? null : a.action;
+    setPriorities((list) => {
+      if (!list) return list;
+      if (a.action === "deadline") return a.deadline === false ? list.filter((x) => x.key !== key) : list;
+      const name = titleKey(list.find((x) => x.key === key)?.title ?? "");
+      return list.map((x) =>
+        a.action === "severity"
+          ? titleKey(x.title) === name ? { ...x, chosen: a.severity, severity: a.severity ?? x.suggested } : x // a level is kept for every item with this name
+          : x.key === key && status ? { ...x, status } : x,
+      );
     });
-    const body = await r.json().catch(() => null);
-    if (!r.ok) throw new Error(body?.error === "reauth" ? "Google needs you to sign in again." : (body?.error ?? "Something went wrong."));
-    setPriorities(body);
+    try {
+      const r = await fetch("/api/priorities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ calendarId: p.calendarId, eventId: p.eventId, ...a }),
+      });
+      const body = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(body?.error === "reauth" ? "Google needs you to sign in again." : (body?.error ?? "Something went wrong."));
+      setPriorities(body);
+    } catch (err) {
+      setPriorities(before);
+      throw err;
+    }
   }
 
   const priorityOf = useMemo(() => new Map((priorities ?? []).map((p) => [p.key, p])), [priorities]);

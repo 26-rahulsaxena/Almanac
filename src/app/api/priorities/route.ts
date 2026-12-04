@@ -16,7 +16,7 @@ async function me() {
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 
-// GET /api/priorities → deadlines in the next 5 days, most urgent first.
+// GET /api/priorities → deadlines and tasks in the next 30 days (other events in the next 5).
 export async function GET() {
   const u = await me();
   if (!u) return fail("signin", 401);

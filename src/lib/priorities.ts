@@ -2,7 +2,7 @@ import { getTask, listCalendars, listEvents, TASKS, type Ev } from "./calendar";
 import { sql } from "./db";
 import { gcal } from "./google";
 import { aiRatings, type RateItem, type Rating } from "./ai-priority";
-import { byPriority, effective, isTracked, suggest, timeLeft, titleKey, WINDOW_DAYS, type Category, type Severity, type Status } from "./priority";
+import { byPriority, effective, isTracked, NEAR_DAYS, suggest, timeLeft, titleKey, WINDOW_DAYS, type Category, type Severity, type Status } from "./priority";
 import { midnightIn } from "./reminders";
 
 export type Priority = {
@@ -65,14 +65,16 @@ export function checkinText(title: string, status: string, due: Date, timeZone: 
 // All-day items count from the start of that day in the user's time zone, to be safe.
 export const dueAt = (e: Pick<Ev, "start" | "allDay">, timeZone: string) => (e.allDay ? midnightIn(e.start, timeZone) : new Date(e.start));
 
-// Everything in the next 5 days from the user's visible calendars, ranked by kind of task and time left.
-// The suggested level comes from the AI's ratings when it has rated the item (rate: may ask it now, else only
-// saved ratings are used), otherwise from the rules.
-export async function loadPriorities(userId: string, timeZone: string, hidden: string[], now = new Date(), rate = false): Promise<Priority[]> {
+// The next `days` from the user's visible calendars (deadlines, tasks and email to-dos; plain events only for the
+// next NEAR_DAYS), ranked by kind of task and time left. The suggested level comes from the AI's ratings when it
+// has rated the item (rate: may ask it now, else only saved ratings are used), otherwise from the rules.
+export async function loadPriorities(userId: string, timeZone: string, hidden: string[], now = new Date(), rate = false, days = WINDOW_DAYS): Promise<Priority[]> {
+  const until = new Date(+now + days * 86_400_000);
+  const near = +now + NEAR_DAYS * 86_400_000;
   const calendars = (await listCalendars(userId)).filter((c) => !hidden.includes(c.id));
   const calendarName = new Map(calendars.map((c) => [c.id, c.name]));
   const [events, states, rules, todos, mailTodos] = await Promise.all([
-    listEvents(userId, calendars.map((c) => c.id), now.toISOString(), new Date(+now + WINDOW_DAYS * 86_400_000).toISOString()),
+    listEvents(userId, calendars.map((c) => c.id), now.toISOString(), until.toISOString()),
     sql<State[]>`select calendar_id, event_id, is_deadline, status, next_check_at, later_count from deadline_states where user_id = ${userId}`,
     sql<{ title_key: string; severity: Severity }[]>`select title_key, severity from severity_rules where user_id = ${userId}`,
     // Unbooked to-dos are rated in the same AI request, for What now? and Today (they aren't listed here).
@@ -81,7 +83,7 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
     // To-dos from email are listed, overdue ones too, until done.
     sql<MailTodo[]>`
       select id, title, due_at, sender, mail_link, task_id, calendar_id, event_id from todos
-      where user_id = ${userId} and not done and mail_link is not null and due_at < ${new Date(+now + WINDOW_DAYS * 86_400_000)}`,
+      where user_id = ${userId} and not done and mail_link is not null and due_at < ${until}`,
   ]);
   const stateOf = new Map(states.map((s) => [`${s.calendar_id}:${s.event_id}`, s]));
   const ruleOf = new Map(rules.map((r) => [r.title_key, r.severity]));
@@ -100,6 +102,7 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       // Out of office and focus time are about your availability, not tasks to rank; a completed Google Task is done.
       if (declined || e.away || e.done || due <= now || !isTracked(item, s?.is_deadline ?? null)) return [];
       const { severity, reason, category } = suggest(item, due, now);
+      if (+due > near && category !== "deadline" && !e.calendarId.startsWith(TASKS) && s?.is_deadline !== true) return [];
       const chosen = ruleOf.get(titleKey(e.title)) ?? null;
       const status = s?.status ?? "open";
       const cal = item.calendarName;

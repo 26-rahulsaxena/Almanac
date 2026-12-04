@@ -117,7 +117,7 @@ type Props = {
   initial: Form;
   event?: Ev;
   calendars: Cal[];
-  priority?: Priority; // set when this event is a tracked deadline in the next 5 days
+  priority?: Priority; // set when this event is in Priorities
   onDeadline: (deadline: boolean | null) => Promise<void>;
   onClose: () => void;
   onSave: (input: SaveInput) => Promise<void>;

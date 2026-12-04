@@ -7,7 +7,11 @@ export const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
 export type Status = "open" | "doing" | "later" | "stuck" | "done";
 export type Category = "deadline" | "work" | "personal" | "leisure" | "other";
 
-export const WINDOW_DAYS = 5;
+export const WINDOW_DAYS = 30;
+// Meetings, classes and other plain events show only this far ahead; deadlines and tasks the whole window.
+export const NEAR_DAYS = 5;
+// A "complete by" date this close is shown in red.
+export const RED_DAYS = 15;
 // "Later" must leave at least this long before the deadline.
 export const SAFETY_MS = 2 * 60 * 60_000;
 

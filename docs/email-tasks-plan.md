@@ -1,10 +1,10 @@
 # Almanac: email tasks and a personal workspace (plan)
 
-Agreed on 4 Dec 2026. Part 1 is built (not live yet); the rest is not built yet.
+Agreed on 4 Dec 2026. Part 1 is live; Part 2 is built (not live yet); the rest is not built yet.
 
 ## Decided
 
-- The Priorities list covers the **next 30 days** (it covers 5 days now, `WINDOW_DAYS` in `src/lib/priority.ts`).
+- The Priorities list covers the **next 30 days** (`WINDOW_DAYS` in `src/lib/priority.ts`).
 - The "Skipped" list shows only tasks the user set aside with "Not now", not every email the AI passed over.
 - Almanac never sends an email or an invite by itself, and never stores a whole email.
 - A request with no deadline is due by the end of the **next working day** (Mon–Fri).
@@ -41,6 +41,7 @@ Agreed on 4 Dec 2026. Part 1 is built (not live yet); the rest is not built yet.
 - Items due within 15 days are red.
 - Done and Approve update the list at once.
 - Tokens: the AI rates up to about 80 items instead of 40, so the rating call costs about 2 to 3 times more. Rating runs only when the list changes, or every 2 hours.
+- Built as: `WINDOW_DAYS` 30 for deadlines, Google Tasks, email to-dos and items set to show; plain events (meetings, classes) only for `NEAR_DAYS` (5), so 30 days of a daily class don't fill the list. What now?, today's plan and the coach still look 5 days ahead. The panel sorts by date; "Complete by" is red within `RED_DAYS` (15); the card keeps its severity colour. Email requests never fold away as low. Level, Done, Later and Hide show at once (`priorityAction` in `calendar-app.tsx`), and the server's list replaces it. AI rates up to 80 items (`MAX_ITEMS`).
 
 ### Part 3: Do now and Do later
 - Each task is sorted into one of the two by its deadline and priority, using rules, not the AI.

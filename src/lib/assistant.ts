@@ -21,7 +21,7 @@ export const tools: Anthropic.Beta.BetaTool[] = [
   },
   {
     name: "get_priorities",
-    description: "Everything in the next 5 days ranked by urgency (critical > high > medium > low), with the reason and progress status.",
+    description: "Deadlines and tasks in the next 30 days (other events in the next 5) ranked by urgency (critical > high > medium > low), with the reason and progress status.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -138,7 +138,7 @@ export async function run(u: User, name: string, input: Record<string, unknown>,
     }
     case "get_priorities": {
       const list = await loadPriorities(u.id, tz, u.hidden_calendars, now);
-      if (!list.length) return { text: "Nothing in the next 5 days." };
+      if (!list.length) return { text: "Nothing in the next 30 days." };
       return {
         text: list
           .map((p) => `- [${p.severity}] ${p.title} · ${p.allDay ? toLocal(new Date(p.due), tz).slice(0, 10) : toLocal(new Date(p.due), tz)} · ${p.reason} · status ${p.status}`)

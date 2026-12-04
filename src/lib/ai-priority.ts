@@ -1,4 +1,4 @@
-// AI priority ratings: the AI reads the next 5 days as one list and rates each item, so it can weigh what the
+// AI priority ratings: the AI reads Priorities (the next 30 days) as one list and rates each item, so it can weigh what the
 // rules can't (a presentation in an hour against an exam tomorrow, a prep block against what it prepares for).
 // Saved per user and re-rated when the list changes or gets old, at most once a minute. Anything it didn't
 // rate, or when it's unavailable, keeps the rule-based suggestion. Your own choice always wins over both.
@@ -19,7 +19,7 @@ export type Rating = { key: string; due: string; severity: Severity; reason: str
 
 const MIN_GAP_MS = 60_000; // never asks more often than this (also the wait after a failure)
 const STALE_MS = 2 * 60 * 60_000; // re-rates anyway after this, as things get closer
-const MAX_ITEMS = 40;
+const MAX_ITEMS = 80; // the soonest; any further ones keep the rules' suggestion
 
 export function ratingPrompt(now: Date, tz: string, about = "") {
   const at = now.toLocaleString("en-IN", { timeZone: tz, weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });

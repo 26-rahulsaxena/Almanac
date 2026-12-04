@@ -9,7 +9,7 @@ import { sql } from "./db";
 import { ymdIn } from "./plan";
 import { bookBlock, doneKeys, listTodos, upcoming, type User } from "./planner";
 import { dueAt, loadPriorities } from "./priorities";
-import { classify, WINDOW_DAYS, type Status } from "./priority";
+import { classify, NEAR_DAYS, type Status } from "./priority";
 import { midnightIn } from "./reminders";
 import { length } from "./time";
 import { InvalidInput } from "./validate";
@@ -22,8 +22,8 @@ const PREP_LOOKBACK_DAYS = 6; // prep blocks booked this far back still count to
 export async function gather(u: User, now: Date) {
   const from = new Date(+midnightIn(ymdIn(now, u.timezone), u.timezone) - PREP_LOOKBACK_DAYS * DAY);
   const [{ events: all }, priorities, todos, rated, done] = await Promise.all([
-    upcoming(u, from, PREP_LOOKBACK_DAYS + WINDOW_DAYS + 1),
-    loadPriorities(u.id, u.timezone, u.hidden_calendars, now),
+    upcoming(u, from, PREP_LOOKBACK_DAYS + NEAR_DAYS + 1),
+    loadPriorities(u.id, u.timezone, u.hidden_calendars, now, false, NEAR_DAYS), // "What now?" and today look only this far
     listTodos(u.id),
     savedRatings(u.id),
     doneKeys(u.id),
