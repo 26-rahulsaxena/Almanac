@@ -229,6 +229,14 @@ function Card({ p, onAction }: { p: Priority; onAction: (a: PriorityAction) => P
             <Emph text={why} />
           </p>
         )}
+        {p.link && (
+          <p className="mt-1 text-xs text-muted">
+            {p.from && <>From {p.from} · </>}
+            <a href={p.link} target="_blank" rel="noopener noreferrer" className="font-medium text-accent hover:underline">
+              Open in Gmail
+            </a>
+          </p>
+        )}
         {status && (
           <p className="mt-1 text-xs font-medium" style={{ color: p.status === "stuck" ? "var(--sev-critical)" : undefined }}>
             {status}

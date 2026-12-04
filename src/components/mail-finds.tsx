@@ -1,14 +1,26 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { setMailOn } from "@/app/actions";
+import { setMailOn, setTaskRemind, type MailState } from "@/app/actions";
+import { EVERY_CHOICES, hourLabel, MAX_LISTS, PRESETS, type RemindMode, type TaskRemind } from "@/lib/task-remind";
 import type { Account } from "@/lib/accounts";
 import { GoogleSignIn, startLink } from "./google-sign-in";
+import { Select } from "./select";
 import { TimeWheel } from "./time-wheel";
+
+const REMIND_CHOICES: [RemindMode, string][] = [
+  ["due_day", "8 am list, then every 3 h from the due day"],
+  ["twice", "A list at 8 am and 6 pm"],
+  ["morning", "A list at 8 am"],
+  ["custom", "Custom: my own times"],
+  ["off", "Never"],
+];
+const HOURS = Array.from({ length: 25 }, (_, h) => h); // 0 (12 am) … 24 (midnight, only as an end)
 
 // account_email: the inbox it was found in, when it isn't the main one. pick_time: the email gave no time.
 // sender_email: their address (null on finds from before it was kept; Add reads it from the email then).
-type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null };
+// no_due: a request that gave no deadline; Almanac set the next working day.
+type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean };
 
 // A moment as this device's "YYYY-MM-DD" and "HH:MM", for the date and time pickers.
 const localParts = (iso: string) => {
@@ -20,7 +32,8 @@ const localParts = (iso: string) => {
 const when = (f: Find) => {
   const d = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString("en-IN", o);
   const at = d(f.start_at, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  return f.end_at ? `${at} – ${d(f.end_at, { hour: "numeric", minute: "2-digit" })}` : `Due ${at}`;
+  if (f.end_at) return `${at} – ${d(f.end_at, { hour: "numeric", minute: "2-digit" })}`;
+  return f.kind === "request" ? `Complete by ${d(f.start_at, { weekday: "short", day: "numeric", month: "short" })}` : `Due ${at}`;
 };
 
 // "Found in your email" (Ask-first mode): meetings, calls and deadlines the AI spotted in new mail, each with a few
@@ -89,7 +102,8 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
             <motion.li key={f.id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="text-sm">
               <p className="break-words font-medium leading-snug">{f.title}</p>
               <p className="mt-0.5 text-xs text-muted">
-                <span className="font-semibold text-ink">{when(shownTimes)}</span> · {f.kind === "deadline" ? "to-do" : f.kind}
+                <span className="font-semibold text-ink">{when(shownTimes)}</span> · {f.kind === "deadline" ? "to-do" : f.kind === "request" ? `request from ${f.sender}` : f.kind}
+                {f.no_due && <span> · no deadline given</span>}
                 {f.account_email && <span className="break-all"> · in {f.account_email}</span>}
               </p>
               {f.summary && <p className="mt-1 break-words leading-snug">{f.summary}</p>}
@@ -169,7 +183,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
 // Settings → Planning: "Read my email". gmail: Google has allowed reading it; on: switched on.
 // gmail: at least one connected account lets Almanac read its Gmail. With more than one account, each is listed:
 // read, or Allow (Google asks for that account's Gmail).
-export function MailSetting({ gmail, on: initial, onChange, accounts }: { gmail: boolean; on: boolean; onChange: (on: boolean) => void; accounts: Account[] }) {
+export function MailSetting({ gmail, on: initial, remind: remindAt, onChange, accounts }: { gmail: boolean; on: boolean; remind: TaskRemind; onChange: (m: Partial<MailState>) => void; accounts: Account[] }) {
   const [on, setOn] = useState(initial);
   const [error, setError] = useState(false);
   const active = gmail && on;
@@ -177,7 +191,7 @@ export function MailSetting({ gmail, on: initial, onChange, accounts }: { gmail:
     setError(false);
     setOn(next);
     setMailOn(next).then(
-      () => onChange(next),
+      () => onChange({ on: next }),
       () => {
         setOn(!next);
         setError(true);
@@ -191,9 +205,10 @@ export function MailSetting({ gmail, on: initial, onChange, accounts }: { gmail:
         {active ? "On: new emails are read within a minute of arriving" : "Off"}
       </p>
       <p className="mt-2 text-xs text-muted">
-        Almanac&rsquo;s AI reads new emails in your Primary inbox and spots meetings, calls and deadlines (&ldquo;call me tomorrow
-        at 4&rdquo;, &ldquo;submit this by Friday&rdquo;). With Ask me first, they wait for you to press Add; with Automatic, they go
-        straight onto your calendar. It never invites or replies to anyone. Email text goes to the AI service to be read and
+        Almanac&rsquo;s AI reads new emails in your Primary inbox and spots meetings, calls, deadlines and requests (&ldquo;call me
+        tomorrow at 4&rdquo;, &ldquo;submit this by Friday&rdquo;, &ldquo;please review the draft&rdquo;). Requests and deadlines become
+        to-dos with who sent them and a link to the email; a request with no deadline is due the next working day. With Ask me
+        first, they wait for you to press Add; with Automatic, they go straight onto your calendar. It never invites or replies to anyone. Email text goes to the AI service to be read and
         isn&rsquo;t saved; only what&rsquo;s found is kept, for 30 days.
       </p>
       {accounts.length > 1 && (
@@ -236,8 +251,80 @@ export function MailSetting({ gmail, on: initial, onChange, accounts }: { gmail:
           </button>
         </GoogleSignIn>
       )}
+      {active && <RemindSetting initial={remindAt} onSaved={(remind) => onChange({ remind })} />}
       {error && <p className="mt-2 text-xs text-accent">Couldn&apos;t save. Try again.</p>}
       {gmail && <OlderMail />}
+    </div>
+  );
+}
+
+// "Remind me of email to-dos": a preset, or Custom for your own list times, how often to ask "Finished?" from the
+// due day, and the hours those check-ins may come in. Saved on every change.
+function RemindSetting({ initial, onSaved }: { initial: TaskRemind; onSaved: (r: TaskRemind) => void }) {
+  const [r, setR] = useState(initial);
+  const [error, setError] = useState(false);
+  function save(next: TaskRemind) {
+    const before = r;
+    setError(false);
+    setR(next);
+    setTaskRemind(next).then(
+      () => onSaved(next),
+      () => {
+        setR(before);
+        setError(true);
+      },
+    );
+  }
+  const pick = (mode: RemindMode) => save(mode === "custom" ? { ...r, mode } : { mode, ...PRESETS[mode] });
+  const small = "rounded-md border border-line bg-paper px-1.5 py-0.5";
+  return (
+    <div className="mt-4">
+      <p className="font-medium">Remind me of email to-dos</p>
+      <Select aria-label="How often email to-dos remind you" value={r.mode} onChange={(v) => pick(v as RemindMode)} options={REMIND_CHOICES} fit className="mt-1.5 w-full rounded-lg border border-line bg-paper px-2.5 py-1.5 text-left text-sm" />
+      {r.mode === "custom" && (
+        <div className="mt-2 space-y-3 rounded-xl bg-ink/[0.04] p-3 text-xs">
+          <div>
+            <p>A list of what&rsquo;s still to do at</p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {r.lists.map((h) => (
+                <button key={h} type="button" onClick={() => save({ ...r, lists: r.lists.filter((x) => x !== h) })} aria-label={`Remove the ${hourLabel(h)} list`} className="rounded-full border border-line bg-surface px-2.5 py-1 hover:border-ink/40">
+                  {hourLabel(h)} <span aria-hidden>×</span>
+                </button>
+              ))}
+              {r.lists.length < MAX_LISTS && (
+                <Select
+                  aria-label="Add a list time"
+                  value=""
+                  placeholder={r.lists.length ? "+ Add a time" : "+ Add a time (none yet)"}
+                  options={HOURS.filter((h) => h < 24 && !r.lists.includes(h)).map((h) => [String(h), hourLabel(h)])}
+                  onChange={(v) => save({ ...r, lists: [...r.lists, +v].sort((a, b) => a - b) })}
+                  className="rounded-full border border-dashed border-line px-2.5 py-1 hover:border-ink/40"
+                />
+              )}
+            </div>
+          </div>
+          <div>
+            <span>&ldquo;Finished?&rdquo; for each one from its due day: </span>
+            <Select aria-label="How often to ask if it is finished" value={String(r.every)} onChange={(v) => save({ ...r, every: +v })} options={EVERY_CHOICES.map((e) => [String(e), e ? `every ${e} hour${e === 1 ? "" : "s"}` : "never"])} className={small} />
+          </div>
+          {r.every > 0 && (
+            <div>
+              <span>Only between </span>
+              <Select aria-label="Check-ins from" value={String(r.from)} onChange={(v) => save({ ...r, from: +v })} options={HOURS.filter((h) => h < r.to).map((h) => [String(h), hourLabel(h)])} className={small} />
+              <span> and </span>
+              <Select aria-label="Check-ins until" value={String(r.to)} onChange={(v) => save({ ...r, to: +v })} options={HOURS.filter((h) => h > r.from).map((h) => [String(h), hourLabel(h)])} className={small} />
+            </div>
+          )}
+        </div>
+      )}
+      <p className="mt-1 text-xs text-muted">
+        {r.every > 0
+          ? `Check-ins stop when you tick it done, and only come between ${hourLabel(r.from)} and ${hourLabel(r.to)}.`
+          : r.lists.length
+            ? "A list comes only when something is still to do."
+            : "No reminders. Email to-dos still show in your to-do list and Priorities."}
+      </p>
+      {error && <p className="mt-1 text-xs text-accent">Couldn&apos;t save. Try again.</p>}
     </div>
   );
 }

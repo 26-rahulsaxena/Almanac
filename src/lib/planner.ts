@@ -30,6 +30,8 @@ export type Todo = {
   group_id: string | null; // parts of one task split into sessions
   task_id: string | null; // its Google Task, "<list id>~<task id>" (task-sync.ts)
   task_cal?: string | null; // the "tasks~<account id>" that task is in
+  sender?: string | null; // from an email: who asked, and the email in Gmail
+  mail_link?: string | null;
 };
 export type Routine = { id: string; title: string; minutes: number; per_week: number; time_of_day: TimeOfDay };
 
@@ -119,7 +121,7 @@ export const deleteBlock = (u: User, calendarId: string, eventId: string) =>
 
 export const listTodos = (userId: string) =>
   sql<Todo[]>`
-    select id, title, due_at, minutes, done, calendar_id, event_id, scheduled_at, auto, group_id, task_id from todos
+    select id, title, due_at, minutes, done, calendar_id, event_id, scheduled_at, auto, group_id, task_id, sender, mail_link from todos
     where user_id = ${userId} and (not done or created_at > now() - interval '2 days')
     order by done, due_at nulls last, created_at`;
 

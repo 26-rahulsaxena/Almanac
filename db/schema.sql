@@ -347,4 +347,25 @@ alter table todos add column if not exists task_sig text;
 -- (new to-dos go to the main account's). tasks_synced_at: when that account's last sync started; the next reads
 -- only tasks changed since (all of them the first time).
 alter table todos add column if not exists task_cal text;
+-- Email requests ("please review…", "approve by Friday") become to-dos. no_due: the email gave no deadline, so it's
+-- due by the end of the next working day. A to-do from an email keeps who sent it and a link to the email in Gmail
+-- (mail_finds rows go after 30 days); nudged_at: its last "Finished?" reminder.
+alter table mail_finds drop constraint if exists mail_finds_kind_check;
+alter table mail_finds add constraint mail_finds_kind_check check (kind in ('meeting', 'call', 'deadline', 'request'));
+alter table mail_finds add column if not exists no_due boolean not null default false;
+alter table todos add column if not exists sender text;
+alter table todos add column if not exists mail_link text;
+alter table todos add column if not exists nudged_at timestamptz;
+-- How email to-dos remind you (Settings → Read my email, src/lib/task-remind.ts). task_remind: the choice shown;
+-- the times it stands for: task_list_hours (a list of what's open at each of these hours), task_nudge_hours (a
+-- "Finished?" this often from the due day until done; 0: never), only between task_day_from and task_day_to.
+-- tasks_listed_at: the last list.
+alter table users add column if not exists task_remind text not null default 'due_day';
+alter table users drop constraint if exists users_task_remind_check;
+alter table users add constraint users_task_remind_check check (task_remind in ('off', 'morning', 'twice', 'due_day', 'custom'));
+alter table users add column if not exists tasks_listed_at timestamptz;
+alter table users add column if not exists task_list_hours smallint[] not null default '{8}';
+alter table users add column if not exists task_nudge_hours smallint not null default 3;
+alter table users add column if not exists task_day_from smallint not null default 8;
+alter table users add column if not exists task_day_to smallint not null default 21;
 alter table google_accounts add column if not exists tasks_synced_at timestamptz;

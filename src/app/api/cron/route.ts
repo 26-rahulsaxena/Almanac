@@ -5,7 +5,7 @@ import { scanAll } from "@/lib/mail";
 import { doneKeys, morningCheck, replan } from "@/lib/planner";
 import { dayPlanText, riskText } from "@/lib/coach";
 import { coachToday, coachWeek } from "@/lib/coach-data";
-import { checkinText } from "@/lib/priorities";
+import { checkinText, TODO } from "@/lib/priorities";
 import latest from "@/lib/android-build.json";
 import { appOrigin, FCM_PREFIX, sendPush } from "@/lib/push";
 import { dueReminders, LOOKAHEAD_MS } from "@/lib/reminders";
@@ -74,6 +74,7 @@ export async function GET(req: Request) {
   for (const d of snoozed) await sendPush(d.user_id, { id: d.id, title: d.title, body: d.body, snooze: d.snooze_minutes, alarm: d.alarm });
 
   const checkins = await sendCheckins();
+  const emailTasks = await emailTaskReminders().catch((err) => (console.error("Email to-do reminders failed:", err), 0));
   let digests = 0;
   for (const u of users) {
     try {
@@ -89,7 +90,7 @@ export async function GET(req: Request) {
 
   await sql`delete from reminder_deliveries where fire_at < now() - interval '2 days'`;
   await sql`delete from deadline_states where due_at < now() - interval '7 days'`;
-  return Response.json({ users: users.length, sent, snoozed: snoozed.length, checkins, digests, planned, updates, mail });
+  return Response.json({ users: users.length, sent, snoozed: snoozed.length, checkins, emailTasks, digests, planned, updates, mail });
 }
 
 // Google no longer accepts the saved sign-in (in Google's testing mode it expires every 7 days), so the calendar
@@ -165,6 +166,63 @@ async function sendCheckins() {
     returning d.id, d.user_id, d.title, d.due_at, d.status, u.timezone`;
   for (const d of due) await sendPush(d.user_id, { kind: "checkin", id: d.id, ...checkinText(d.title, d.status, d.due_at, d.timezone) });
   return due.length;
+}
+
+// To-dos from email remind you at the times you chose (Settings → Read my email, src/lib/task-remind.ts): a list of
+// what's still open at each of your list hours, and a "Finished?" check-in for each one every few hours (your
+// choice) within your hours of the day, from its due day until it's done (not while a check-in you asked for is
+// still to come).
+async function emailTaskReminders() {
+  // The latest of your list hours passed today, claimed once (only sent when something is open).
+  const lists = await sql<{ id: string; timezone: string }[]>`
+    with slot as (
+      select u.id, (select max(h) from unnest(u.task_list_hours) h where h <= extract(hour from now() at time zone u.timezone)) as h
+      from users u where cardinality(u.task_list_hours) > 0
+    )
+    update users u set tasks_listed_at = now() from slot
+    where slot.id = u.id and slot.h is not null
+      and (u.tasks_listed_at is null or u.tasks_listed_at < (date_trunc('day', now() at time zone u.timezone) + make_interval(hours => slot.h)) at time zone u.timezone)
+    returning u.id, u.timezone`;
+  let sent = 0;
+  for (const u of lists) {
+    const open = await sql<{ title: string; due_at: Date; sender: string | null }[]>`
+      select title, due_at, sender from todos where user_id = ${u.id} and not done and mail_link is not null order by due_at`;
+    if (!open.length) continue;
+    const due = (d: Date) => (d <= new Date() ? "overdue" : `by ${d.toLocaleDateString("en-IN", { timeZone: u.timezone, weekday: "short", day: "numeric", month: "short" })}`);
+    await sendPush(u.id, {
+      kind: "digest",
+      title: `${open.length} task${open.length === 1 ? "" : "s"} from your email to do`,
+      body: open.slice(0, 6).map((t) => `${t.title}${t.sender ? ` (${t.sender})` : ""} · ${due(t.due_at)}`).join(" · "),
+    });
+    sent++;
+  }
+
+  const nudges = await sql<{ id: string; user_id: string; title: string; due_at: Date; timezone: string }[]>`
+    with due as (
+      select t.id from todos t join users u on u.id = t.user_id
+      where u.task_nudge_hours > 0 and not t.done and t.mail_link is not null
+        and (t.due_at at time zone u.timezone)::date <= (now() at time zone u.timezone)::date
+        and extract(hour from now() at time zone u.timezone) >= u.task_day_from and extract(hour from now() at time zone u.timezone) < u.task_day_to
+        -- 30 s slack: runs land a hair under a minute apart
+        and (t.nudged_at is null or t.nudged_at < now() - make_interval(hours => u.task_nudge_hours) + interval '30 seconds')
+        and not exists (select 1 from deadline_states d where d.user_id = t.user_id and d.calendar_id = ${TODO} and d.event_id = t.id::text
+          and (d.status = 'done' or d.is_deadline = false or d.next_check_at > now()))
+      for update of t skip locked
+    )
+    update todos t set nudged_at = now() from due, users u
+    where t.id = due.id and u.id = t.user_id
+    returning t.id, t.user_id, t.title, t.due_at, u.timezone`;
+  for (const t of nudges) {
+    // The check-in's buttons answer through its Priorities row, as for any deadline (works from the lock screen).
+    const [s] = await sql<{ id: string }[]>`
+      insert into deadline_states (user_id, calendar_id, event_id, title, due_at)
+      values (${t.user_id}, ${TODO}, ${t.id}, ${t.title}, ${t.due_at})
+      on conflict (user_id, calendar_id, event_id) do update set title = excluded.title, due_at = excluded.due_at, updated_at = now()
+      returning id`;
+    const text = checkinText(t.title, "doing", t.due_at, t.timezone);
+    await sendPush(t.user_id, { kind: "checkin", id: s.id, ...text, body: t.due_at <= new Date() ? "Overdue · from your email" : `${text.body} · from your email` });
+  }
+  return sent + nudges.length;
 }
 
 // Once a day after 8 am (user's time), today's plan: "Today: 4 events, first 9:00 am · 3 h free" ·

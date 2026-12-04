@@ -1,7 +1,7 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { doneEventKeys, setActiveAccounts, setCalendarColor, setHiddenCalendars, setRemovedCalendars, type AlertStages } from "@/app/actions";
+import { doneEventKeys, setActiveAccounts, setCalendarColor, setHiddenCalendars, setRemovedCalendars, type AlertStages, type MailState } from "@/app/actions";
 import { appHasWidget, saveAgenda } from "@/lib/android-app";
 import { GoogleSignIn } from "./google-sign-in";
 import type { Cal, Ev } from "@/lib/calendar";
@@ -141,7 +141,7 @@ export function CalendarApp({
   removed: string[];
   stages: AlertStages;
   planMode: PlanMode;
-  mail: { gmail: boolean; on: boolean }; // "Read my email": Gmail allowed, switched on
+  mail: MailState; // "Read my email": Gmail allowed, switched on, how email to-dos remind you
   profile: Profile | null; // null: not asked yet, so the welcome pop-up shows
 }) {
   const mounted = useMounted();
@@ -1517,7 +1517,7 @@ export function CalendarApp({
             onStages={setStagesNow}
             planMode={planModeNow}
             mail={mailNow}
-            onMail={(on) => setMailNow({ ...mailNow, on })}
+            onMail={(m) => setMailNow({ ...mailNow, ...m })}
             onPlanMode={(m) => {
               setPlanModeNow(m);
               setGen((g) => g + 1);

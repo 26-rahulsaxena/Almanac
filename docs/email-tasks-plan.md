@@ -1,0 +1,71 @@
+# Almanac: email tasks and a personal workspace (plan)
+
+Agreed on 4 Dec 2026. Part 1 is built (not live yet); the rest is not built yet.
+
+## Decided
+
+- The Priorities list covers the **next 30 days** (it covers 5 days now, `WINDOW_DAYS` in `src/lib/priority.ts`).
+- The "Skipped" list shows only tasks the user set aside with "Not now", not every email the AI passed over.
+- Almanac never sends an email or an invite by itself, and never stores a whole email.
+- A request with no deadline is due by the end of the **next working day** (Mon–Fri).
+- **The user chooses** how often email tasks remind them (Settings → Read my email): a list at 8 am; lists at 8 am and 6 pm; the 8 am list plus a "Finished?" every 3 hours from the due day until done (the default); or never. No check-ins between 9 pm and 8 am.
+- The morning list comes at **8 am**.
+
+## Already built (reuse it)
+
+| What | Where |
+|---|---|
+| Reads new Primary-inbox email every minute; finds meetings, calls and deadlines | `src/lib/mail.ts`, `src/lib/mail-parse.ts` |
+| Ask-first (Add / Not now) and Automatic modes, with an alert on desktop and phone | `mail_finds`, `src/components/mail-finds.tsx`, `sendPush` |
+| Reads only new mail (`mail_seen`); the first look goes 7 days back | `scanInbox` |
+| Stores only the title, a short summary, a quote of up to 150 characters, the sender and a Gmail link | `mail_finds` |
+| AI suggests a priority; the user's choice is remembered for every item with the same name | `src/lib/ai-priority.ts`, `severity_rules` |
+| Done updates the list at once | `POST /api/priorities` |
+| Check-ins that repeat until answered (only after Later, Doing or Stuck) | `sendCheckins` in `src/app/api/cron/route.ts` |
+| Auto-planner that books time for to-dos | `src/lib/autoplan.ts` |
+| 8 am digest, coach risks, week in review | cron, `src/lib/coach.ts` |
+| People you email with, from headers only | `people` table |
+
+## Plan
+
+### Part 1: email requests become tasks, with reminders until done (built)
+- The AI also finds requests: verify, review, give feedback, approve, other work. These are caught even with no date.
+- Each request becomes one task with the sender, the deadline if there is one, and a link to the email. A task with no deadline gets a default "complete by" date that the user can change.
+- These tasks show in Priorities. They get reminders until they are marked done.
+- Tokens: almost none (the same AI call that reads the email).
+- Built as: kind `request` in `mail-parse.ts` (`nextWorkingDay`; a no-deadline request only from email of the last 3 days); `todos.sender` and `todos.mail_link`; email to-dos in Priorities as `todo:<id>` (`priorities.ts`, overdue ones stay); `emailTaskReminders` in the cron route with `users.task_remind`. Reminder choice in Settings → Read my email: presets, or Custom (up to 4 list times, "Finished?" every 1–6 h, only between two hours), in `task-remind.ts` and `users.task_list_hours` / `task_nudge_hours` / `task_day_from` / `task_day_to`.
+
+### Part 2: the Priorities list
+- Shows the whole next 30 days, with no cap on the number of items.
+- Sorted by date. Each item has a "complete by" date.
+- Items due within 15 days are red.
+- Done and Approve update the list at once.
+- Tokens: the AI rates up to about 80 items instead of 40, so the rating call costs about 2 to 3 times more. Rating runs only when the list changes, or every 2 hours.
+
+### Part 3: Do now and Do later
+- Each task is sorted into one of the two by its deadline and priority, using rules, not the AI.
+- Tokens: none.
+
+### Part 4: your own priority and order, and skipped tasks
+- Drag tasks to set your own order. Almanac remembers it.
+- Priorities you changed are passed to the AI so its next suggestions follow them.
+- Tasks set aside with "Not now" go to a Skipped list, with an Add button.
+- Tokens: a few lines more per rating.
+
+### Personal workspace ideas (all accepted)
+1. **Important people.** Mark someone (HOD, Dean, an industry contact) as Important, and their requests rank higher. Almanac also learns whose requests you deal with quickly. Uses the `people` table. Tokens: none.
+2. **Students / Faculty / Industry tags, with a filter.** The AI tags each task in the call that reads the email. Tokens: almost none.
+3. **Grouping alike requests.** For example, "Verify 12 students' documents" becomes one task with a checklist. Tokens: a little, in the same email call.
+4. **Waiting for a reply.** Remind the user to follow up when someone hasn't answered their email in 3 days. Uses Gmail headers only. Tokens: none.
+5. **Time blocks for Do now tasks.** Use the existing auto-planner. Tokens: none.
+6. **Morning list.** Add "Today's Do now: 4 tasks, 2 from the HOD" to the 8 am digest. Tokens: none.
+7. **Workload warning.** For example: "18 tasks this week need 9 h, only 6 h free." Uses the coach's risks. Tokens: none.
+8. **Monthly patterns.** Spot requests that repeat every month and suggest a Routine. Tokens: a little (once a day or week).
+9. **Quiet during class.** Hold reminders while a class or meeting is on the calendar, and send them when it ends. Tokens: none.
+10. **Reply drafts.** Approve makes a Gmail draft; the user sends it. This needs one more Google permission (`gmail.compose`). Tokens: medium (one AI call per draft). Do this last.
+
+### Later
+- Google Drive and Sheets, for items the user is asked to act on.
+
+## Still open
+- The companies request: what to add, and how.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseFinds, senderEmail, senderName, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
+import { nextWorkingDay, parseFinds, senderEmail, senderName, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
 
 const TZ = "Asia/Kolkata";
 const now = new Date("2026-11-12T11:20:00+05:30"); // Thursday
@@ -35,7 +35,7 @@ describe("checking the AI's answer", () => {
   const ok = { mail: 1, kind: "call", title: "Call with Priya", date: "2026-11-13", time: "16:00", part: "any", minutes: 30, summary: "Wants a call", quote: "call tomorrow at 4" };
   it("keeps a well-formed find", () => {
     expect(parseFinds({ finds: [ok] }, 1, now, TZ)).toEqual([
-      { mail: 0, kind: "call", title: "Call with Priya", summary: "Wants a call", quote: "call tomorrow at 4", day: "2026-11-13", time: "16:00", part: "any", minutes: 30 },
+      { mail: 0, kind: "call", title: "Call with Priya", summary: "Wants a call", quote: "call tomorrow at 4", day: "2026-11-13", time: "16:00", part: "any", minutes: 30, noDue: false },
     ]);
   });
   it("a missing summary is just empty", () => expect(parseFinds({ finds: [{ ...ok, summary: 7 }] }, 1, now, TZ)[0].summary).toBe(""));
@@ -48,10 +48,20 @@ describe("checking the AI's answer", () => {
     const [f] = parseFinds({ finds: [{ ...ok, kind: "meeting", time: "4pm", minutes: 9999 }] }, 1, now, TZ);
     expect(f).toMatchObject({ time: null, minutes: 60 });
   });
+  it("a request with no deadline is due the next working day", () => {
+    const [f] = parseFinds({ finds: [{ ...ok, kind: "request", title: "Review the thesis", date: null, time: "16:00" }] }, 1, now, TZ);
+    expect(f).toMatchObject({ kind: "request", day: "2026-11-13", time: null, noDue: true, minutes: 30 });
+    expect(parseFinds({ finds: [{ ...ok, date: null }] }, 1, now, TZ)).toEqual([]); // only a request may have no date
+  });
+  it("the next working day skips the weekend", () => {
+    expect(nextWorkingDay("2026-11-12")).toBe("2026-11-13");
+    expect(nextWorkingDay("2026-11-13")).toBe("2026-11-16");
+    expect(nextWorkingDay("2026-11-14")).toBe("2026-11-16");
+  });
 });
 
 describe("when it goes on the calendar", () => {
-  const f: Find = { mail: 0, kind: "call", title: "Call", summary: "", quote: "", day: "2026-11-13", time: "16:00", part: "any", minutes: 30 };
+  const f: Find = { mail: 0, kind: "call", title: "Call", summary: "", quote: "", day: "2026-11-13", time: "16:00", part: "any", minutes: 30, noDue: false };
   const none = () => null;
   it("an exact time", () => {
     expect(whenOf(f, now, TZ, none)).toEqual({ start: new Date("2026-11-13T16:00:00+05:30"), end: new Date("2026-11-13T16:30:00+05:30") });
@@ -62,6 +72,9 @@ describe("when it goes on the calendar", () => {
   });
   it("a deadline with no time is due at the end of its day", () => {
     expect(whenOf({ ...f, kind: "deadline", time: null }, now, TZ, none)).toEqual({ start: new Date("2026-11-13T23:59:00+05:30"), end: null });
+  });
+  it("a request is due like a deadline", () => {
+    expect(whenOf({ ...f, kind: "request", time: null }, now, TZ, none)).toEqual({ start: new Date("2026-11-13T23:59:00+05:30"), end: null });
   });
   it("nothing that's already over", () => {
     expect(whenOf({ ...f, day: "2026-11-12", time: "09:00" }, now, TZ, none)).toBeNull();

@@ -24,7 +24,24 @@ export type Priority = {
   status: Status;
   nextCheck: string | null;
   laterCount: number;
+  from?: string; // a to-do from an email: who asked, and the email in Gmail
+  link?: string;
 };
+
+// The calendarId of a to-do from an email in Priorities (its eventId is the to-do's id).
+export const TODO = "todo";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+type MailTodo = { id: string; title: string; due_at: Date; sender: string | null; mail_link: string; task_id: string | null; calendar_id: string | null; event_id: string | null };
+
+// The to-do a Priorities item is (a "where" condition): the email to-do itself, or the to-do booked as that event.
+export const todoOf = (calendarId: string, eventId: string) =>
+  calendarId === TODO ? (UUID.test(eventId) ? sql`id = ${eventId}` : sql`false`) : sql`calendar_id = ${calendarId} and event_id = ${eventId}`;
+
+// A request from an email: high within a day, critical within SOON hours or once overdue (it stays until done).
+function mailSeverity(due: Date, now: Date): Severity {
+  const hours = (+due - +now) / 3_600_000;
+  return hours <= 3 ? "critical" : hours <= 24 ? "high" : "medium";
+}
 
 type State = {
   calendar_id: string;
@@ -54,20 +71,28 @@ export const dueAt = (e: Pick<Ev, "start" | "allDay">, timeZone: string) => (e.a
 export async function loadPriorities(userId: string, timeZone: string, hidden: string[], now = new Date(), rate = false): Promise<Priority[]> {
   const calendars = (await listCalendars(userId)).filter((c) => !hidden.includes(c.id));
   const calendarName = new Map(calendars.map((c) => [c.id, c.name]));
-  const [events, states, rules, todos] = await Promise.all([
+  const [events, states, rules, todos, mailTodos] = await Promise.all([
     listEvents(userId, calendars.map((c) => c.id), now.toISOString(), new Date(+now + WINDOW_DAYS * 86_400_000).toISOString()),
     sql<State[]>`select calendar_id, event_id, is_deadline, status, next_check_at, later_count from deadline_states where user_id = ${userId}`,
     sql<{ title_key: string; severity: Severity }[]>`select title_key, severity from severity_rules where user_id = ${userId}`,
     // Unbooked to-dos are rated in the same AI request, for What now? and Today (they aren't listed here).
     sql<{ id: string; title: string; minutes: number; due_at: Date | null }[]>`
       select id, title, minutes, due_at from todos where user_id = ${userId} and not done and event_id is null`,
+    // To-dos from email are listed, overdue ones too, until done.
+    sql<MailTodo[]>`
+      select id, title, due_at, sender, mail_link, task_id, calendar_id, event_id from todos
+      where user_id = ${userId} and not done and mail_link is not null and due_at < ${new Date(+now + WINDOW_DAYS * 86_400_000)}`,
   ]);
   const stateOf = new Map(states.map((s) => [`${s.calendar_id}:${s.event_id}`, s]));
   const ruleOf = new Map(rules.map((r) => [r.title_key, r.severity]));
+  // An email to-do's calendar block and its Google Task would be the same thing twice.
+  const blocks = new Set(mailTodos.map((t) => `${t.calendar_id}:${t.event_id}`));
+  const taskIds = new Set(mailTodos.map((t) => t.task_id));
 
   const toRate: RateItem[] = [];
   const list = events.flatMap((e): Priority[] => {
       const key = `${e.calendarId}:${e.id}`;
+      if (blocks.has(key) || (e.calendarId.startsWith(TASKS) && taskIds.has(e.id))) return [];
       const s = stateOf.get(key);
       const item = { ...e, calendarName: calendarName.get(e.calendarId), guests: e.attendees?.filter((a) => !a.self).length };
       const declined = e.attendees?.find((a) => a.self)?.responseStatus === "declined";
@@ -103,6 +128,34 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       ];
     });
 
+  for (const t of mailTodos) {
+    const key = `${TODO}:${t.id}`;
+    const s = stateOf.get(key);
+    if (s?.is_deadline === false) continue; // hidden from Priorities
+    const chosen = ruleOf.get(titleKey(t.title)) ?? null;
+    const suggested = mailSeverity(t.due_at, now);
+    const from = "From your email"; // the card shows who sent it
+    list.push({
+      key,
+      calendarId: TODO,
+      eventId: t.id,
+      title: t.title,
+      due: t.due_at.toISOString(),
+      allDay: false,
+      category: "deadline",
+      suggested,
+      reason: t.due_at > now ? `${from} · in ${timeLeft(t.due_at, now)}` : `${from} · overdue`,
+      ai: false,
+      severity: effective(suggested, chosen, s?.later_count ?? 0),
+      chosen,
+      manual: s?.is_deadline ?? null,
+      status: s?.status === "done" ? "open" : (s?.status ?? "open"), // done in Priorities but un-ticked in the to-do list
+      nextCheck: s?.next_check_at?.toISOString() ?? null,
+      laterCount: s?.later_count ?? 0,
+      from: t.sender ?? undefined,
+      link: t.mail_link,
+    });
+  }
   for (const t of todos) {
     toRate.push({ key: `todo:${t.id}`, title: t.title, due: t.due_at?.toISOString() ?? "", end: null, allDay: false, deadline: false, guests: 0, todo: { minutes: t.minutes } });
   }
@@ -113,15 +166,26 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
   return list
     .map((p) => {
       const r = rated.get(`${p.key}|${p.due}`);
-      if (!r) return p;
+      if (!r || +new Date(p.due) <= +now) return p; // an overdue email to-do keeps "overdue"
       const prep = r.prep !== undefined ? { prepMinutes: r.prep, prepSessions: r.sessions } : {};
       return { ...p, ...prep, ai: true, suggested: r.severity, reason: `${r.reason} · in ${timeLeft(new Date(p.due), now)}`, severity: effective(r.severity, p.chosen, p.laterCount) };
     })
     .sort(byPriority);
 }
 
-// Makes sure a state row exists for this event, with its current title and due time read from Google.
+// Makes sure a state row exists for this event, with its current title and due time read from Google (or, for a
+// to-do from an email, from the to-do).
 export async function ensureState(userId: string, timeZone: string, calendarId: string, eventId: string) {
+  if (calendarId === TODO) {
+    const [t] = UUID.test(eventId) ? await sql<{ title: string; due_at: Date }[]>`select title, due_at from todos where id = ${eventId} and user_id = ${userId} and due_at is not null` : [];
+    if (!t) throw new Error("No such to-do");
+    const [row] = await sql<{ id: string; due_at: Date; title: string }[]>`
+      insert into deadline_states (user_id, calendar_id, event_id, title, due_at)
+      values (${userId}, ${TODO}, ${eventId}, ${t.title}, ${t.due_at})
+      on conflict (user_id, calendar_id, event_id) do update set title = excluded.title, due_at = excluded.due_at, updated_at = now()
+      returning id, due_at, title`;
+    return row;
+  }
   const e = calendarId.startsWith(TASKS)
     ? await getTask(userId, calendarId, eventId)
     : await gcal<{ summary?: string; start: { date?: string; dateTime?: string } }>(

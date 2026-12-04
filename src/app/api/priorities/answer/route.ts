@@ -1,5 +1,6 @@
 import { sql } from "@/lib/db";
 import { setTaskDone } from "@/lib/calendar";
+import { todoOf } from "@/lib/priorities";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -16,7 +17,7 @@ export async function POST(req: Request) {
     const [s] = await sql<{ user_id: string; calendar_id: string; event_id: string }[]>`
       update deadline_states set status = 'done', next_check_at = null, checkin_sent_at = null where id = ${b.id}
       returning user_id, calendar_id, event_id`;
-    if (s) await sql`update todos set done = true, done_at = now() where user_id = ${s.user_id} and calendar_id = ${s.calendar_id} and event_id = ${s.event_id}`;
+    if (s) await sql`update todos set done = true, done_at = now() where user_id = ${s.user_id} and ${todoOf(s.calendar_id, s.event_id)}`;
     // From the lock screen: if Google refuses, it's still done in Almanac.
     if (s) await setTaskDone(s.user_id, s.calendar_id, s.event_id, true).catch((e) => console.error("Task not completed in Google:", e));
   }

@@ -1,7 +1,7 @@
 "use client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { removeAccount, setDefaultCalendar, signOutNow, type AlertStages } from "@/app/actions";
+import { removeAccount, setDefaultCalendar, signOutNow, type AlertStages, type MailState } from "@/app/actions";
 import { GoogleSignIn, startLink } from "./google-sign-in";
 import type { Account, LinkResult } from "@/lib/accounts";
 import type { Cal } from "@/lib/calendar";
@@ -41,8 +41,8 @@ export function Settings(props: {
   onStages: (s: AlertStages) => void;
   planMode: PlanMode;
   onPlanMode: (m: PlanMode) => void;
-  mail: { gmail: boolean; on: boolean };
-  onMail: (on: boolean) => void;
+  mail: MailState;
+  onMail: (m: Partial<MailState>) => void;
   profile: Profile | null;
   onEditProfile: () => void;
   accounts: Account[];
@@ -156,7 +156,7 @@ export function Settings(props: {
             <h3 className={h3}>Planning mode</h3>
             <PlanModeSetting initial={props.planMode} onChange={props.onPlanMode} />
             <h3 className={`${h3} mt-6`}>Read my email</h3>
-            <MailSetting gmail={props.mail.gmail} on={props.mail.on} onChange={props.onMail} accounts={props.accounts} />
+            <MailSetting gmail={props.mail.gmail} on={props.mail.on} remind={props.mail.remind} onChange={props.onMail} accounts={props.accounts} />
           </>
         )}
         {tab === "App" && (

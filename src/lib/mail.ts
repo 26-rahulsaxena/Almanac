@@ -1,6 +1,7 @@
-// "Read my email": every minute, new mail in the Primary inbox is read by the AI for meetings, calls and
-// deadlines. In Ask-first mode these wait in "Found in your email" for Add / Not now; in Automatic mode they go
-// straight onto the calendar (meetings and calls as events, deadlines as to-dos). Never invites anyone.
+// "Read my email": every minute, new mail in the Primary inbox is read by the AI for meetings, calls, deadlines
+// and requests (work asked of you). In Ask-first mode these wait in "Found in your email" for Add / Not now; in
+// Automatic mode they go straight onto the calendar (meetings and calls as events, the rest as to-dos). Never
+// invites anyone by itself.
 // The email text is only passed to the AI; nothing of it is kept except a short quote of what was found.
 
 import { MAIL_READ } from "@/auth";
@@ -28,8 +29,10 @@ type Inbox = GoogleAccount & { email: string; since: Date | null };
 // thread_id: the email's conversation (finds from before it was kept use the email itself, the same for a first message).
 // account_email: the inbox it came from (null: from before more than one could be read, so the main one).
 // pick_time: a meeting or call the email gave no time for; start_at is only Almanac's suggestion, you pick.
-export type MailFind = { id: string; message_id: string; thread_id: string; kind: Kind; title: string; start_at: Date; end_at: Date | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null };
-export const FIELDS = "id, message_id, coalesce(thread_id, message_id) as thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email";
+// no_due: a request that gave no deadline (start_at is the end of the next working day).
+export type MailFind = { id: string; message_id: string; thread_id: string; kind: Kind; title: string; start_at: Date; end_at: Date | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean };
+export const FIELDS = "id, message_id, coalesce(thread_id, message_id) as thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due";
+const NO_DUE_DAYS = 3; // a request with no deadline counts only from an email this recent, not a month-old "please check"
 
 // Users whose mail is due a read (switched on, Gmail allowed in at least one of their Google accounts, not already
 // read this minute), each claimed so two minute-jobs never read the same mail twice. since: when it was last checked.
@@ -145,11 +148,12 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
 
   const saved: MailFind[] = [];
   for (const { f, m } of finds) {
+    if (f.noDue && +now - +m.sent > NO_DUE_DAYS * 86_400_000) continue;
     const when = whenOf(f, now, u.timezone, free);
     if (!when) continue;
     const [row] = await sql<MailFind[]>`
-      insert into mail_finds (user_id, message_id, thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email)
-      values (${u.id}, ${m.id}, ${m.thread ?? null}, ${f.kind}, ${f.title}, ${when.start}, ${when.end}, ${f.summary}, ${f.quote}, ${senderName(m.from).slice(0, 120)}, ${inbox.main ? null : inbox.email}, ${f.kind !== "deadline" && !f.time}, ${senderEmail(m.from)})
+      insert into mail_finds (user_id, message_id, thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due)
+      values (${u.id}, ${m.id}, ${m.thread ?? null}, ${f.kind}, ${f.title}, ${when.start}, ${when.end}, ${f.summary}, ${f.quote}, ${senderName(m.from).slice(0, 120)}, ${inbox.main ? null : inbox.email}, ${!!when.end && !f.time}, ${senderEmail(m.from)}, ${f.noDue})
       on conflict do nothing
       returning ${sql.unsafe(FIELDS)}`;
     if (!row) continue;
@@ -183,7 +187,8 @@ export function whenText(s: Pick<MailFind, "start_at" | "end_at">, timeZone: str
   return s.end_at ? at : `due ${at}`;
 }
 
-// Puts a find on the calendar: a meeting or call as an event, a deadline as a to-do due then. Marked added either way.
+// Puts a find on the calendar: a meeting or call as an event, a deadline or request as a to-do due then, with who
+// sent it and a link to the email. Marked added either way.
 // invite (you pressed Add with Invite ticked): the sender becomes a guest and Google emails them the invite, sent from
 // the inbox they wrote to (its own calendar), with no notes of yours in it. Otherwise no guests, and your notes and
 // the email's link go in the description; it goes where new events go.
@@ -203,7 +208,10 @@ export async function addFind(u: User & { email: string }, f: MailFind, calendar
       guests: asked ? [asked] : undefined,
     });
   } else {
-    await sql`insert into todos (user_id, title, due_at, minutes) values (${u.id}, ${f.title}, ${f.start_at}, 60)`;
+    const link = gmailLink(f.account_email ?? u.email, f.thread_id);
+    await sql`
+      insert into todos (user_id, title, due_at, minutes, sender, mail_link)
+      values (${u.id}, ${f.title}, ${f.start_at}, ${f.kind === "request" ? 30 : 60}, ${f.sender}, ${link})`;
   }
   await sql`update mail_finds set status = 'added' where id = ${f.id}`;
 }

@@ -14,6 +14,8 @@ type Todo = {
   event_id: string | null;
   scheduled_at: string | null;
   auto: boolean;
+  sender?: string | null; // from an email: who asked, and the email in Gmail
+  mail_link?: string | null;
 };
 type Draft = { title: string; due: string; minutes: number; auto: boolean; split: number | null };
 
@@ -248,6 +250,14 @@ export function TodoList({
                           </span>
                         )}
                         {t.auto && <span title="Almanac keeps a time for it">Auto</span>}
+                      </p>
+                    )}
+                    {!t.done && t.mail_link && (
+                      <p className="mt-0.5 text-xs text-muted">
+                        {t.sender && <>From {t.sender} · </>}
+                        <a href={t.mail_link} target="_blank" rel="noopener noreferrer" className="font-medium text-accent hover:underline">
+                          Open in Gmail
+                        </a>
                       </p>
                     )}
                     {!t.done &&

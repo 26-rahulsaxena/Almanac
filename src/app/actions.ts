@@ -7,6 +7,7 @@ import { sql } from "@/lib/db";
 import { doneKeys } from "@/lib/planner";
 import { cleanProfile, EMPTY_PROFILE } from "@/lib/profile";
 import { SNOOZE_CHOICES } from "@/lib/reminders";
+import { cleanRemind, type TaskRemind } from "@/lib/task-remind";
 
 export async function signInWithGoogle() {
   await signIn("google", { redirectTo: "/" });
@@ -26,6 +27,19 @@ export async function setMailOn(on: unknown) {
   if (typeof on !== "boolean") throw new Error("Invalid setting");
   await sql`update users set mail_on = ${on} where id = ${session.user.id}`;
   if (!on) await sql`delete from mail_finds where user_id = ${session.user.id} and status = 'waiting'`;
+}
+
+export type MailState = { gmail: boolean; on: boolean; remind: TaskRemind };
+
+// How to-dos from email remind you: a preset or your own times (src/lib/task-remind.ts).
+export async function setTaskRemind(v: unknown) {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Not signed in");
+  const r = cleanRemind(v);
+  if (!r) throw new Error("Invalid setting");
+  await sql`
+    update users set task_remind = ${r.mode}, task_list_hours = ${r.lists}, task_nudge_hours = ${r.every}, task_day_from = ${r.from}, task_day_to = ${r.to}
+    where id = ${session.user.id}`;
 }
 
 export async function signOutNow() {
