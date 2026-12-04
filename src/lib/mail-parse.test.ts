@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextWorkingDay, parseFinds, senderEmail, senderName, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
+import { parseFinds, senderEmail, senderName, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
 
 const TZ = "Asia/Kolkata";
 const now = new Date("2026-11-12T11:20:00+05:30"); // Thursday
@@ -48,15 +48,10 @@ describe("checking the AI's answer", () => {
     const [f] = parseFinds({ finds: [{ ...ok, kind: "meeting", time: "4pm", minutes: 9999 }] }, 1, now, TZ);
     expect(f).toMatchObject({ time: null, minutes: 60 });
   });
-  it("a request with no deadline is due the next working day", () => {
+  it("a request with no deadline is due the next day", () => {
     const [f] = parseFinds({ finds: [{ ...ok, kind: "request", title: "Review the thesis", date: null, time: "16:00" }] }, 1, now, TZ);
     expect(f).toMatchObject({ kind: "request", day: "2026-11-13", time: null, noDue: true, minutes: 30 });
     expect(parseFinds({ finds: [{ ...ok, date: null }] }, 1, now, TZ)).toEqual([]); // only a request may have no date
-  });
-  it("the next working day skips the weekend", () => {
-    expect(nextWorkingDay("2026-11-12")).toBe("2026-11-13");
-    expect(nextWorkingDay("2026-11-13")).toBe("2026-11-16");
-    expect(nextWorkingDay("2026-11-14")).toBe("2026-11-16");
   });
 });
 

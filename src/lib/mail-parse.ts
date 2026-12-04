@@ -10,7 +10,7 @@ export type Mail = { id: string; thread?: string; from: string; subject: string;
 export type Kind = "meeting" | "call" | "deadline" | "request";
 
 // What was found: a meeting or call at a time (time), or only within part of a day (part); or a deadline; or a
-// request (work asked of you). noDue: a request that gave no deadline, so day is the next working day.
+// request (work asked of you). noDue: a request that gave no deadline, so day is the next day.
 export type Find = { mail: number; kind: Kind; title: string; summary: string; quote: string; day: string; time: string | null; part: TimeOfDay; minutes: number; noDue: boolean };
 
 // Opens the email's conversation in Gmail, in the right Google account when several are signed in. The same form
@@ -92,12 +92,6 @@ export function prompt(mails: Mail[], now: Date, timeZone: string) {
 
 const DEFAULT_MINUTES: Record<Kind, number> = { meeting: 60, call: 30, deadline: 60, request: 30 };
 
-// The next Monday–Friday after this day ("YYYY-MM-DD"): when a request with no deadline should be done by.
-export function nextWorkingDay(day: string) {
-  let d = shiftDate(day, 1);
-  while ([0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay())) d = shiftDate(d, 1);
-  return d;
-}
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, max) : "");
 
 // The AI's answer, checked: only well-formed finds, about an email that was asked about, from today up to 60 days on.
@@ -111,7 +105,7 @@ export function parseFinds(raw: unknown, count: number, now: Date, timeZone: str
     const kind = f?.kind as Kind;
     const title = str(f?.title, 120);
     const noDue = kind === "request" && !f?.date;
-    const day = noDue ? nextWorkingDay(today) : str(f?.date, 10);
+    const day = noDue ? shiftDate(today, 1) : str(f?.date, 10); // no deadline: by the end of tomorrow
     const time = !noDue && typeof f?.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(f.time) ? f.time : null;
     const part = (f?.part as TimeOfDay) in TIMES_OF_DAY ? (f.part as TimeOfDay) : "any";
     const minutes = Number.isInteger(f?.minutes) && (f.minutes as number) >= 5 && (f.minutes as number) <= 480 ? (f.minutes as number) : DEFAULT_MINUTES[kind];

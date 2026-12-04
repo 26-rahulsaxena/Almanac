@@ -19,7 +19,7 @@ const HOURS = Array.from({ length: 25 }, (_, h) => h); // 0 (12 am) … 24 (midn
 
 // account_email: the inbox it was found in, when it isn't the main one. pick_time: the email gave no time.
 // sender_email: their address (null on finds from before it was kept; Add reads it from the email then).
-// no_due: a request that gave no deadline; Almanac set the next working day.
+// no_due: a request that gave no deadline; Almanac set the next day.
 type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean };
 
 // A moment as this device's "YYYY-MM-DD" and "HH:MM", for the date and time pickers.
@@ -49,6 +49,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
   // The time picked on a card whose email gave none ("YYYY-MM-DD", "HH:MM", in this device's time zone).
   const [picked, setPicked] = useState<Record<string, { date: string; time: string }>>({});
   const [noInvite, setNoInvite] = useState<Set<string>>(new Set()); // meetings and calls with Invite unticked
+  const [changing, setChanging] = useState<Set<string>>(new Set()); // cards with Change open: your own date and time
 
   useEffect(() => {
     fetch("/api/mail")
@@ -94,10 +95,17 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
               setShown(next);
             };
             // No time in the email: you pick one (it starts at Almanac's suggestion) and the card shows what you picked.
-            const choose = f.pick_time && !!f.end_at;
+            // Any other card can do the same with Change: a meeting or call keeps its length, a to-do is due then.
+            const asked = f.pick_time && !!f.end_at;
+            const choose = asked || changing.has(f.id);
+            const flip = () => {
+              const next = new Set(changing);
+              if (!next.delete(f.id)) next.add(f.id);
+              setChanging(next);
+            };
             const pick = picked[f.id] ?? localParts(f.start_at);
             const start = choose ? new Date(`${pick.date}T${pick.time}`) : null;
-            const shownTimes = start && f.end_at ? { ...f, start_at: start.toISOString(), end_at: new Date(+start + (+new Date(f.end_at) - +new Date(f.start_at))).toISOString() } : f;
+            const shownTimes = !start ? f : f.end_at ? { ...f, start_at: start.toISOString(), end_at: new Date(+start + (+new Date(f.end_at) - +new Date(f.start_at))).toISOString() } : { ...f, start_at: start.toISOString() };
             return (
             <motion.li key={f.id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="text-sm">
               <p className="break-words font-medium leading-snug">{f.title}</p>
@@ -131,14 +139,23 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                   </motion.p>
                 )}
               </AnimatePresence>
-              {f.summary && f.quote && (
-                <button type="button" aria-expanded={open} onClick={toggle} className="mt-1 text-xs font-medium text-accent hover:underline">
-                  {open ? "Hide words" : "Show words"}
-                </button>
-              )}
+              <p className="mt-1 flex gap-3 text-xs">
+                {f.summary && f.quote && (
+                  <button type="button" aria-expanded={open} onClick={toggle} className="font-medium text-accent hover:underline">
+                    {open ? "Hide words" : "Show words"}
+                  </button>
+                )}
+                {!asked && (
+                  <button type="button" aria-expanded={choose} onClick={flip} className="font-medium text-accent hover:underline">
+                    {choose ? "Keep Almanac's time" : f.end_at ? "Change time" : "Change date"}
+                  </button>
+                )}
+              </p>
               {choose && (
                 <div className="mt-2 rounded-xl bg-ink/[0.04] p-2.5">
-                  <p className="text-xs text-muted">The email doesn&rsquo;t say when. Pick a time (Almanac suggested a free one):</p>
+                  <p className="text-xs text-muted">
+                    {asked ? "The email doesn’t say when. Pick a time (Almanac suggested a free one):" : f.end_at ? "Your own time (it keeps its length):" : "Complete by:"}
+                  </p>
                   <div className="mt-1.5 grid grid-cols-[1fr_auto] gap-2">
                     <input
                       type="date"
@@ -219,7 +236,7 @@ export function MailSetting({ gmail, on: initial, remind: remindAt, onChange, ac
       <p className="mt-2 text-xs text-muted">
         Almanac&rsquo;s AI reads new emails in your Primary inbox and spots meetings, calls, deadlines and requests (&ldquo;call me
         tomorrow at 4&rdquo;, &ldquo;submit this by Friday&rdquo;, &ldquo;please review the draft&rdquo;). Requests and deadlines become
-        to-dos with who sent them and a link to the email; a request with no deadline is due the next working day. With Ask me
+        to-dos with who sent them and a link to the email; a request with no deadline is due the next day (you can change it before Add). With Ask me
         first, they wait for you to press Add; with Automatic, they go straight onto your calendar. It never invites or replies to anyone. Email text goes to the AI service to be read and
         isn&rsquo;t saved; only what&rsquo;s found is kept, for 30 days.
       </p>

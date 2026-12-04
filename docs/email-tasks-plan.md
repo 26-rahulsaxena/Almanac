@@ -7,7 +7,7 @@ Agreed on 4 Dec 2026. Parts 1, 2 and 3 are live; the rest is not built yet.
 - The Priorities list covers the **next 30 days** (`WINDOW_DAYS` in `src/lib/priority.ts`).
 - The "Skipped" list shows only tasks the user set aside with "Not now", not every email the AI passed over.
 - Almanac never sends an email or an invite by itself, and never stores a whole email.
-- A request with no deadline is due by the end of the **next working day** (Mon–Fri).
+- A request with no deadline is due by the end of the **next day** (changed from the next working day on 5 Dec). Every email card can take a different date or time before Add.
 - **The user chooses** how often email tasks remind them (Settings → Read my email): a list at 8 am; lists at 8 am and 6 pm; the 8 am list plus a "Finished?" every 3 hours from the due day until done (the default); or never. No check-ins between 9 pm and 8 am.
 - The morning list comes at **8 am**.
 
@@ -33,7 +33,7 @@ Agreed on 4 Dec 2026. Parts 1, 2 and 3 are live; the rest is not built yet.
 - Each request becomes one task with the sender, the deadline if there is one, and a link to the email. A task with no deadline gets a default "complete by" date that the user can change.
 - These tasks show in Priorities. They get reminders until they are marked done.
 - Tokens: almost none (the same AI call that reads the email).
-- Built as: kind `request` in `mail-parse.ts` (`nextWorkingDay`; a no-deadline request only from email of the last 3 days); `todos.sender` and `todos.mail_link`; email to-dos in Priorities as `todo:<id>` (`priorities.ts`, overdue ones stay); `emailTaskReminders` in the cron route with `users.task_remind`. Reminder choice in Settings → Read my email: presets, or Custom (up to 4 list times, "Finished?" every 1–6 h, only between two hours), in `task-remind.ts` and `users.task_list_hours` / `task_nudge_hours` / `task_day_from` / `task_day_to`.
+- Built as: kind `request` in `mail-parse.ts` (no deadline: the next day; a no-deadline request only from email of the last 3 days); `todos.sender` and `todos.mail_link`; email to-dos in Priorities as `todo:<id>` (`priorities.ts`, overdue ones stay); `emailTaskReminders` in the cron route with `users.task_remind`. Reminder choice in Settings → Read my email: presets, or Custom (up to 4 list times, "Finished?" every 1–6 h, only between two hours), in `task-remind.ts` and `users.task_list_hours` / `task_nudge_hours` / `task_day_from` / `task_day_to`.
 
 ### Part 2: the Priorities list
 - Shows the whole next 30 days, with no cap on the number of items.

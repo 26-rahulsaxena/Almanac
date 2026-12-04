@@ -17,7 +17,7 @@ export async function GET() {
 
 // POST /api/mail {id, action: "add" | "dismiss", start?: ISO, invite?: boolean} → answers with the fresh list. invite:
 // send the sender a calendar invite (meetings and calls). start: the time you
-// picked for a meeting or call (it keeps its length), in place of the one Almanac suggested.
+// picked, in place of the one Almanac suggested: a meeting or call keeps its length; a deadline or request is due then.
 export async function POST(req: Request) {
   const session = await auth();
   const u = await me(session?.user?.id);
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
     if (!f) throw new InvalidInput("That's already been answered. The list has been refreshed.");
     if (b.action === "add") {
       const [{ email }] = await sql<{ email: string }[]>`select email from users where id = ${u.id}`;
-      const at = start && f.end_at ? { ...f, start_at: start, end_at: new Date(+start + (+f.end_at - +f.start_at)) } : f;
+      const at = !start ? f : f.end_at ? { ...f, start_at: start, end_at: new Date(+start + (+f.end_at - +f.start_at)) } : { ...f, start_at: start };
       await addFind({ ...u, email }, at, undefined, b.invite === true).catch(async (err) => {
         await sql`update mail_finds set status = 'waiting' where id = ${f.id}`; // still there to try again
         throw err;
