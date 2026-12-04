@@ -102,9 +102,21 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
             <motion.li key={f.id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="text-sm">
               <p className="break-words font-medium leading-snug">{f.title}</p>
               <p className="mt-0.5 text-xs text-muted">
-                <span className="font-semibold text-ink">{when(shownTimes)}</span> · {f.kind === "deadline" ? "to-do" : f.kind === "request" ? `request from ${f.sender}` : f.kind}
+                <span className="font-semibold text-ink">{when(shownTimes)}</span> · {f.kind === "deadline" ? "to-do" : f.kind}
                 {f.no_due && <span> · no deadline given</span>}
                 {f.account_email && <span className="break-all"> · in {f.account_email}</span>}
+              </p>
+              {/* Who sent it: name and address (the address is missing on finds from before it was kept). */}
+              <p className="mt-0.5 break-words text-xs text-muted">
+                From <span className="font-medium text-ink">{f.sender}</span>
+                {f.sender_email && f.sender.toLowerCase() !== f.sender_email && (
+                  <>
+                    {" · "}
+                    <a href={`mailto:${f.sender_email}`} className="break-all hover:underline">
+                      {f.sender_email}
+                    </a>
+                  </>
+                )}
               </p>
               {f.summary && <p className="mt-1 break-words leading-snug">{f.summary}</p>}
               <AnimatePresence initial={false}>
@@ -115,7 +127,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                     exit={{ opacity: 0, height: 0 }}
                     className="mt-1 overflow-hidden break-words border-l-2 border-line pl-2 text-xs italic text-muted"
                   >
-                    “{f.quote}” <span className="not-italic">from {f.sender}</span>
+                    “{f.quote}”
                   </motion.p>
                 )}
               </AnimatePresence>
