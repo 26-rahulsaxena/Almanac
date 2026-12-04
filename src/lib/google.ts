@@ -18,11 +18,12 @@ type Token = { token: string; expiresAt: number };
 export type GoogleAccount = { id: string; main: boolean };
 
 // Google stopped accepting an account's saved login. The main account: sign in again. An added account: its calendars
-// drop out (callers treat this like any failed Google call) and Settings → Account offers Reconnect.
+// drop out (callers treat this like any failed Google call) and Settings → Account offers Reconnect. Marked broken
+// either way, so the minute job stops asking Google for it; signing in again clears the mark (auth.ts).
 async function loginLost(a: GoogleAccount) {
   tokens.delete(a.id);
-  if (a.main) return new ReauthError();
   await sql`update google_accounts set broken_at = coalesce(broken_at, now()) where id = ${a.id}`;
+  if (a.main) return new ReauthError();
   return new GoogleError(401, "Reconnect this Google account in Settings → Account.");
 }
 

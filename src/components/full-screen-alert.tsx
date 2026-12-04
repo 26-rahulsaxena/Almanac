@@ -5,7 +5,8 @@ import type { Alert } from "@/app/api/alerts/route";
 import { Emph } from "./coach";
 import { useDialog } from "./use-dialog";
 
-const CHECK_MS = 30_000;
+// A push (the service worker posts "check-alerts") or coming back to the tab checks at once; this is the fallback.
+const CHECK_MS = 60_000;
 // Check-ins start as a pop-up with a soft chime; unanswered after this long, they take the whole screen with an alarm.
 // Reminders follow the user's stages instead: pop-ups at the reminder and snooze times, full screen at the start.
 const ESCALATE_MS = 60_000;
@@ -73,7 +74,8 @@ export function FullScreenAlert({ onChanged }: { onChanged: () => void }) {
         .then((list: Alert[] | null) => list && setAlerts(list))
         .catch(() => {});
     check();
-    const timer = setInterval(check, CHECK_MS);
+    // Hidden tabs don't ask: each ask is a server call, and a tab left open all day made thousands.
+    const timer = setInterval(() => document.visibilityState === "visible" && check(), CHECK_MS);
     const onMessage = (e: MessageEvent) => e.data === "check-alerts" && check();
     const onVisible = () => document.visibilityState === "visible" && check();
     navigator.serviceWorker?.addEventListener("message", onMessage);

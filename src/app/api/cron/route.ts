@@ -26,12 +26,19 @@ export async function GET(req: Request) {
   // Every signed-in user, with or without a notification device: due reminders are also shown full screen
   // inside the open app, which reads them from reminder_deliveries.
   // shortcut: checks every user one after another, each minute; fine for a handful of users, batch or queue it for hundreds.
-  const users = await sql<{ id: string; timezone: string; hidden_calendars: string[]; remind_popup: boolean; snooze_minutes: number; alarm_at_start: boolean }[]>`
-    select u.id, u.timezone, u.hidden_calendars, u.remind_popup, u.snooze_minutes, u.alarm_at_start from users u
+  // signed_out: Google stopped accepting their main login; nothing to ask Google until they sign in again.
+  const users = await sql<{ id: string; timezone: string; hidden_calendars: string[]; remind_popup: boolean; snooze_minutes: number; alarm_at_start: boolean; signed_out: boolean }[]>`
+    select u.id, u.timezone, u.hidden_calendars, u.remind_popup, u.snooze_minutes, u.alarm_at_start,
+      exists (select 1 from google_accounts t where t.user_id = u.id and t.is_main and t.broken_at is not null) as signed_out
+    from users u
     where exists (select 1 from google_accounts t where t.user_id = u.id)`;
 
   let sent = 0;
   for (const u of users) {
+    if (u.signed_out) {
+      await warnSignedOut(u.id, u.timezone).catch(() => {});
+      continue;
+    }
     try {
       sent += await remindUser(u, now);
     } catch (err) {
@@ -125,6 +132,7 @@ async function autoPlanUsers() {
   const due = await sql<{ id: string; timezone: string; hidden_calendars: string[]; rollover: boolean }[]>`
     update users u set planned_at = now()
     where (u.planned_at is null or u.planned_at < now() - interval '15 minutes')
+      and not exists (select 1 from google_accounts t where t.user_id = u.id and t.is_main and t.broken_at is not null)
       and (exists (select 1 from routines r where r.user_id = u.id)
            or exists (select 1 from todos t where t.user_id = u.id and not t.done and (t.auto or t.event_id is not null)))
     returning u.id, u.timezone, u.hidden_calendars, extract(hour from now() at time zone u.timezone) >= ${ROLLOVER_HOUR} as rollover`;
