@@ -1,6 +1,6 @@
 # Almanac: email tasks and a personal workspace (plan)
 
-Agreed on 4 Dec 2026. Part 1 is live; Part 2 is built (not live yet); the rest is not built yet.
+Agreed on 4 Dec 2026. Parts 1 and 2 are live; the rest is not built yet.
 
 ## Decided
 

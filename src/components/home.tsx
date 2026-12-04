@@ -25,11 +25,10 @@ type Item = {
 type Group = "today" | "overdue" | "week" | "month";
 type List = Record<Group, Item[]>;
 
-// The groups shown: Overdue and This month. Today and This week are left out (today's plan is in the card above);
-// /api/home still sends them.
+// The group shown: Overdue. Today and This week are left out (today's plan is in the card above), and so is This
+// month (Priorities covers the next 30 days); /api/home still sends them.
 const GROUPS: [Group, string][] = [
   ["overdue", "Overdue"],
-  ["month", "This month"],
 ];
 const SOURCE: Record<Item["source"], string> = { todo: "To-do", calendar: "Calendar", email: "Email", plan: "Suggestion" };
 const SEVERITY_DOT: Record<NonNullable<Item["severity"]>, string> = { critical: "var(--sev-critical)", high: "var(--sev-high)", medium: "var(--sev-medium)", low: "var(--sev-low)" };
@@ -49,7 +48,7 @@ const localInput = (iso: string) => {
 const whenText = (it: Item) => (it.source === "todo" || it.source === "calendar" ? `${it.source === "todo" ? "Due " : ""}${dayTime(it.when, it.allDay)}` : dayTime(it.when));
 
 // Home: one card with the next step (What now?) and the rest of today's plan with its timings, the day at a glance
-// (tiles), then everything to do from everywhere in one list: Today, Overdue, This week, This month. children: the
+// (tiles), then everything to do from everywhere in one list: Overdue. children: the
 // full Priorities, beside the list on wide screens and under it on phones.
 export function Home({
   version,
@@ -117,7 +116,7 @@ function ActionList({ version, onCalendarChange, onListed }: { version: number; 
   const [words, setWords] = useState<Set<string>>(() => new Set()); // email cards showing the email's own words
   // Email cards' own picked start ("YYYY-MM-DDTHH:MM", this device's time), when Change time was used.
   const [picked, setPicked] = useState<Record<string, string>>({});
-  // Which groups are open: Today, Overdue and This week to start with; This month folded until tapped.
+  // Which groups are open: all of them to start with.
   const [shown, setShown] = useState<Set<Group>>(() => new Set(["today", "overdue", "week"]));
   const fold = (g: Group) =>
     setShown((s) => {
