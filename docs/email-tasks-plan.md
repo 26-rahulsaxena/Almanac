@@ -1,6 +1,6 @@
 # Almanac: email tasks and a personal workspace (plan)
 
-Agreed on 4 Dec 2026. Parts 1 and 2 are live; the rest is not built yet.
+Agreed on 4 Dec 2026. Parts 1, 2 and 3 are live; the rest is not built yet.
 
 ## Decided
 
@@ -46,6 +46,7 @@ Agreed on 4 Dec 2026. Parts 1 and 2 are live; the rest is not built yet.
 ### Part 3: Do now and Do later
 - Each task is sorted into one of the two by its deadline and priority, using rules, not the AI.
 - Tokens: none.
+- Built as: `doNow` in `src/lib/priority.ts`: Do now is overdue or due within 2 days (`NOW_DAYS`), or Critical/High and due within 7 days (`URGENT_DAYS`); the rest is Do later. The Priorities panel shows Do now, Do later, then Done, each by date. Changing a level moves the card at once.
 
 ### Part 4: your own priority and order, and skipped tasks
 - Drag tasks to set your own order. Almanac remembers it.

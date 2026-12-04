@@ -1,6 +1,6 @@
 process.env.TZ = "Asia/Kolkata";
 import { describe, expect, test } from "vitest";
-import { byPriority, classify, effective, isTracked, laterOptions, latestSafe, suggest, titleKey } from "./priority";
+import { byPriority, classify, doNow, effective, isTracked, laterOptions, latestSafe, suggest, titleKey } from "./priority";
 
 const now = new Date(2026, 10, 3, 14, 0); // Tue 3 Nov, 2 pm IST
 const inHours = (h: number) => new Date(+now + h * 3_600_000);
@@ -123,4 +123,14 @@ test("starting within 3 hours raises it one level", () => {
   expect(sev("Gym", 2)).toBe("medium"); // leisure: low → medium
   expect(sev("Gym", 4)).toBe("low");
   expect(sev("Finance exam", 1)).toBe("critical"); // already the top
+});
+
+test("Do now: overdue or due within 2 days, or Critical/High within 7; the rest Do later", () => {
+  const now = new Date("2026-12-05T10:00:00Z");
+  const inDays = (d: number) => new Date(+now + d * 86_400_000);
+  expect(doNow({ severity: "low", due: inDays(-1) }, now)).toBe(true);
+  expect(doNow({ severity: "low", due: inDays(1.9) }, now)).toBe(true);
+  expect(doNow({ severity: "medium", due: inDays(2) }, now)).toBe(false);
+  expect(doNow({ severity: "high", due: inDays(6.9) }, now)).toBe(true);
+  expect(doNow({ severity: "critical", due: inDays(7) }, now)).toBe(false);
 });

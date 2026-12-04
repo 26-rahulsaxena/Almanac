@@ -12,6 +12,13 @@ export const WINDOW_DAYS = 30;
 export const NEAR_DAYS = 5;
 // A "complete by" date this close is shown in red.
 export const RED_DAYS = 15;
+// Do now: overdue or due within NOW_DAYS, or Critical/High and due within URGENT_DAYS. Everything else is Do later.
+export const NOW_DAYS = 2;
+export const URGENT_DAYS = 7;
+export function doNow(p: { severity: Severity; due: string | Date }, now: Date) {
+  const days = (+new Date(p.due) - +now) / 86_400_000;
+  return days < NOW_DAYS || ((p.severity === "critical" || p.severity === "high") && days < URGENT_DAYS);
+}
 // "Later" must leave at least this long before the deadline.
 export const SAFETY_MS = 2 * 60 * 60_000;
 

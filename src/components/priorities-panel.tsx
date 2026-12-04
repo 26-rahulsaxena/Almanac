@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import type { Priority } from "@/lib/priorities";
 import { Emph } from "./coach";
-import { latestSafe, laterOptions, RED_DAYS, SEVERITIES, WINDOW_DAYS, type Severity } from "@/lib/priority";
+import { doNow, latestSafe, laterOptions, RED_DAYS, SEVERITIES, WINDOW_DAYS, type Severity } from "@/lib/priority";
 
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 export const sevColor = (s: Severity) => `var(--sev-${s})`;
@@ -39,7 +39,8 @@ export function SeverityChip({ severity }: { severity: Severity }) {
   );
 }
 
-// "Your priorities", always beside the calendar: the next 30 days by date, soonest first, with Doing / Later / Done.
+// "Your priorities", always beside the calendar: the next 30 days in Do now and Do later (rules in doNow), each by
+// date, soonest first, then what is done; with Doing / Later / Done.
 export function PrioritiesPanel({ items, onAction }: Props) {
   const [showLow, setShowLow] = useState(false);
   const open = items?.filter((p) => p.status !== "done") ?? [];
@@ -48,7 +49,13 @@ export function PrioritiesPanel({ items, onAction }: Props) {
   const lowCount = items?.filter(quiet).length ?? 0;
   const shown = items
     ?.filter((p) => showLow || !quiet(p))
-    .sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || +new Date(a.due) - +new Date(b.due));
+    .sort((a, b) => +new Date(a.due) - +new Date(b.due));
+  const now = new Date();
+  const groups: [string, Priority[]][] = [
+    ["Do now", shown?.filter((p) => p.status !== "done" && doNow(p, now)) ?? []],
+    ["Do later", shown?.filter((p) => p.status !== "done" && !doNow(p, now)) ?? []],
+    ["Done", shown?.filter((p) => p.status === "done") ?? []],
+  ];
 
   return (
     <section
@@ -74,7 +81,11 @@ export function PrioritiesPanel({ items, onAction }: Props) {
 
         <ol className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 lg:pb-28">
           <AnimatePresence initial={false}>
-            {shown?.map((p, i) => (
+            {groups.flatMap(([label, list]) => !list.length ? [] : [
+              <motion.li key={label} layout className={`font-mono text-[10px] uppercase tracking-[0.25em] ${label === "Do now" ? "text-accent" : "text-muted"}`}>
+                <h3>{label} · {list.length}</h3>
+              </motion.li>,
+              ...list.map((p, i) => (
               <motion.li
                 key={p.key}
                 layout
@@ -85,7 +96,8 @@ export function PrioritiesPanel({ items, onAction }: Props) {
               >
                 <Card p={p} onAction={(a) => onAction(p, a)} />
               </motion.li>
-            ))}
+            )),
+            ])}
           </AnimatePresence>
           {lowCount > 0 && (
             <li>
