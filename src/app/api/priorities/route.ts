@@ -4,6 +4,7 @@ import { setTaskDone } from "@/lib/calendar";
 import { ReauthError } from "@/lib/google";
 import { ensureState, loadPriorities, todoOf } from "@/lib/priorities";
 import { SAFETY_MS, SEVERITIES, titleKey } from "@/lib/priority";
+import { syncTasks } from "@/lib/task-sync";
 
 const ACTIONS = ["severity", "deadline", "doing", "later", "done", "stuck", "open"];
 
@@ -74,7 +75,7 @@ export async function POST(req: Request) {
       case "done":
         await setTaskDone(u.id, calendarId, eventId, true);
         await sql`update deadline_states set status = 'done', next_check_at = null ${where}`;
-        await sql`update todos set done = true, done_at = now() where user_id = ${u.id} and ${todoOf(calendarId, eventId)}`;
+        await tellGoogle(u, await sql`update todos set done = true, done_at = now() where user_id = ${u.id} and ${todoOf(calendarId, eventId)}`);
         break;
       case "stuck":
         await sql`update deadline_states set status = 'stuck', next_check_at = now() + interval '1 hour' ${where}`;
@@ -82,7 +83,7 @@ export async function POST(req: Request) {
       case "open":
         await setTaskDone(u.id, calendarId, eventId, false);
         await sql`update deadline_states set status = 'open', next_check_at = null ${where}`;
-        await sql`update todos set done = false, done_at = null where user_id = ${u.id} and ${todoOf(calendarId, eventId)}`;
+        await tellGoogle(u, await sql`update todos set done = false, done_at = null where user_id = ${u.id} and ${todoOf(calendarId, eventId)}`);
         break;
     }
     // Any answer here also settles a check-in that was waiting.
@@ -93,4 +94,10 @@ export async function POST(req: Request) {
     console.error(err);
     return fail("Couldn't update that deadline. Try again.", 502);
   }
+}
+
+// A to-do ticked here is also a Google Task: sync before the list is read again, or the still-open task would show
+// up as a card of its own.
+async function tellGoogle(u: { id: string; timezone: string }, changed: { count: number }) {
+  if (changed.count) await syncTasks(u).catch((err) => console.error("Google Tasks sync:", err));
 }
