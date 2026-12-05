@@ -343,16 +343,18 @@ export function WaitingReplies({ version }: { version: number }) {
     }
   }
 
+  // Both lists always show once read (empty ones say so), so the Email page's right column is never blank.
+  if (!list) return null;
   return WAIT_LISTS.map((l) => {
-    const rows = list?.filter((w) => w.owed === l.owed) ?? [];
-    if (!rows.length) return null;
+    const rows = list.filter((w) => w.owed === l.owed);
     return (
     <section key={l.id} aria-labelledby={l.id} className="rounded-2xl border border-line bg-surface p-4">
       <h2 id={l.id} className="font-serif text-xl">
         {l.title}
       </h2>
       <p className="mt-0.5 text-xs text-muted">{l.hint}</p>
-      <ul className="mt-3 space-y-3">
+      {!rows.length && <p className="mt-3 text-sm text-muted">Nothing right now.</p>}
+      <ul className="mt-3 space-y-3 empty:hidden">
         <AnimatePresence initial={false}>
           {rows.map((w) => (
             <motion.li key={w.id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">

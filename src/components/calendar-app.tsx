@@ -431,18 +431,19 @@ export function CalendarApp({
 
   // Priorities: beside Home's list on wide screens, their own tab on phones: levels, Doing, Later, Done.
   const priorityDetails = <PrioritiesPanel items={priorities} onAction={priorityAction} onOrder={priorityOrder} />;
-  // The Email tab: what's waiting (or that nothing is), then the skipped ones, folded.
-  const mailBody = (
+  // The Email tab: what's waiting (or that nothing is), then the skipped ones, folded. The emails waiting for a reply
+  // go beside them on wide screens (a right column), below them on phones.
+  const mailFinds = (
     <>
       {mailCount === 0 ? (
         <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-muted">{NO_MAIL}</p>
       ) : (
         <MailFinds version={gen} onCalendarChange={() => setGen((g) => g + 1)} onCount={setMailCount} />
       )}
-      <WaitingReplies version={gen} />
       <SkippedFinds version={gen} waiting={mailCount} onChange={() => setGen((g) => g + 1)} />
     </>
   );
+  const replies = <WaitingReplies version={gen} />;
 
   // A tile on Home: the section it's about (wide screens: Calendar or Email in Home's place, To-do over it).
   function openFromToday(t: TileTarget) {
@@ -1265,9 +1266,12 @@ export function CalendarApp({
             {priorityDetails}
           </Home>
         ) : wide && section === "mail" && !searching ? (
-          <div className="mx-auto max-w-2xl space-y-4 pb-24">
+          <div className="mx-auto max-w-6xl pb-24">
             <h1 className="font-serif text-4xl">Email</h1>
-            {mailBody}
+            <div className="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,24rem)] items-start gap-6">
+              <div className="space-y-4">{mailFinds}</div>
+              <aside aria-label="Emails waiting for a reply" className="space-y-4">{replies}</aside>
+            </div>
           </div>
         ) : (
         <main className="grid min-w-0 items-start gap-4 lg:h-[calc(100dvh-5rem)] lg:items-stretch">
@@ -1373,7 +1377,10 @@ export function CalendarApp({
               ) : tab === "priorities" ? (
                 priorityDetails
               ) : tab === "mail" ? (
-                <div className="space-y-4">{mailBody}</div>
+                <div className="space-y-4">
+                  {mailFinds}
+                  {replies}
+                </div>
               ) : (
                 <TodoBody
                   version={gen}
