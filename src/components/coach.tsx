@@ -25,11 +25,20 @@ export function Emph({ text }: { text: string }) {
   );
 }
 
-async function load<T>(url: string): Promise<T> {
-  const r = await fetch(url);
-  const data = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(data?.error === "reauth" ? "Google needs you to sign in again." : (data?.error ?? "Couldn't read your calendar."));
-  return data as T;
+// What now? and the Today card ask at the same moment: one request answers both, so their free time agrees.
+const asking = new Map<string, Promise<unknown>>();
+function load<T>(url: string): Promise<T> {
+  const p =
+    asking.get(url) ??
+    fetch(url)
+      .then(async (r) => {
+        const data = await r.json().catch(() => null);
+        if (!r.ok) throw new Error(data?.error === "reauth" ? "Google needs you to sign in again." : (data?.error ?? "Couldn't read your calendar."));
+        return data;
+      })
+      .finally(() => asking.delete(url));
+  asking.set(url, p);
+  return p as Promise<T>;
 }
 
 // Books the time a piece of advice suggested; only ever called from a button the person pressed. check: a time the
@@ -401,8 +410,8 @@ export function TodayCard({ version, onCalendarChange, waiting, inDialog, skip, 
           </>
         )}
         {" · "}
-        <span className="font-semibold text-ink">{hours(plan.freeMinutes)}</span>
-        {" free"}
+        <span className="font-semibold text-ink">{length(plan.freeMinutes)}</span>
+        {" free (today)"}
       </p>
       {risks
         .filter((r) => !hidden.includes(r.key))

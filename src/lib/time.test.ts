@@ -146,4 +146,5 @@ test("the dates and times in a sentence, for showing them bold", () => {
   expect(times("Overdue since Fri, 13 Nov · starts 5:00 pm")).toEqual(["Overdue", "Fri, 13 Nov", "5:00 pm"]);
   expect(times("Client pitch with the team")).toEqual([]);
   expect(times("Next up: “Class”, Mon, 9:00 am.")).toEqual(["Mon, 9:00 am"]);
+  expect(times("You have 1 h free now, until 5:00 pm. It takes 2 h; make a start now.")).toEqual(["now", "5:00 pm"]); // only "free now"
 });

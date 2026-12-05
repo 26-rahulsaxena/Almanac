@@ -9,7 +9,7 @@ import { askJson, hasAi } from "./ai";
 import { listCalendars, type Cal } from "./calendar";
 import { sql } from "./db";
 import { GoogleError, googleAs, type GoogleAccount } from "./google";
-import { gmailLink, header, parseFinds, prompt, senderEmail, senderName, skip, SYSTEM, textOf, whenOf, type Find, type Kind, type Mail, type Part } from "./mail-parse";
+import { gmailLink, header, linksOf, parseFinds, prompt, senderEmail, senderName, skip, SYSTEM, textOf, whenOf, type Find, type Kind, type Mail, type Part } from "./mail-parse";
 import { midnightIn } from "./reminders";
 import { bookBlock, upcoming, type User } from "./planner";
 import { sendPush } from "./push";
@@ -31,8 +31,8 @@ type Inbox = GoogleAccount & { email: string; since: Date | null };
 // pick_time: a meeting or call the email gave no time for; start_at is only Almanac's suggestion, you pick.
 // no_due: a request that gave no deadline (start_at is the end of the next day).
 // role: the sender is someone you marked important (Settings → Planning), only on the Email tab's lists.
-export type MailFind = { id: string; message_id: string; thread_id: string; kind: Kind; title: string; start_at: Date; end_at: Date | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; role?: string | null };
-export const FIELDS = "id, message_id, coalesce(thread_id, message_id) as thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due";
+export type MailFind = { id: string; message_id: string; thread_id: string; kind: Kind; title: string; start_at: Date; end_at: Date | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject: string; links: string[]; role?: string | null };
+export const FIELDS = "id, message_id, coalesce(thread_id, message_id) as thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due, subject, links";
 const NO_DUE_DAYS = 3; // a request with no deadline counts only from an email this recent, not a month-old "please check"
 
 // Users whose mail is due a read (switched on, Gmail allowed in at least one of their Google accounts, not already
@@ -129,7 +129,7 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
     const m = await googleAs<{ id: string; threadId: string; internalDate: string; payload: Part }>(inbox, `${GMAIL}/messages/${id}?format=full`);
     if (skip(m.payload)) continue;
     const text = textOf(m.payload);
-    if (text) mails.push({ id: m.id, thread: m.threadId, from: header(m.payload, "From"), subject: header(m.payload, "Subject").slice(0, 200), sent: new Date(+m.internalDate), text });
+    if (text) mails.push({ id: m.id, thread: m.threadId, from: header(m.payload, "From"), subject: header(m.payload, "Subject").slice(0, 200), sent: new Date(+m.internalDate), text, links: linksOf(m.payload) });
   }
 
   const finds: { f: Find; m: Mail }[] = [];
@@ -153,8 +153,8 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
     const when = whenOf(f, now, u.timezone, free);
     if (!when) continue;
     const [row] = await sql<MailFind[]>`
-      insert into mail_finds (user_id, message_id, thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due)
-      values (${u.id}, ${m.id}, ${m.thread ?? null}, ${f.kind}, ${f.title}, ${when.start}, ${when.end}, ${f.summary}, ${f.quote}, ${senderName(m.from).slice(0, 120)}, ${inbox.main ? null : inbox.email}, ${!!when.end && !f.time}, ${senderEmail(m.from)}, ${f.noDue})
+      insert into mail_finds (user_id, message_id, thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due, subject, links)
+      values (${u.id}, ${m.id}, ${m.thread ?? null}, ${f.kind}, ${f.title}, ${when.start}, ${when.end}, ${f.summary}, ${f.quote}, ${senderName(m.from).slice(0, 120)}, ${inbox.main ? null : inbox.email}, ${!!when.end && !f.time}, ${senderEmail(m.from)}, ${f.noDue}, ${m.subject}, ${m.links ?? []})
       on conflict do nothing
       returning ${sql.unsafe(FIELDS)}`;
     if (!row) continue;

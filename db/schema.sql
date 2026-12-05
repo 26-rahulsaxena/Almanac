@@ -353,6 +353,9 @@ alter table todos add column if not exists task_cal text;
 alter table mail_finds drop constraint if exists mail_finds_kind_check;
 alter table mail_finds add constraint mail_finds_kind_check check (kind in ('meeting', 'call', 'deadline', 'request'));
 alter table mail_finds add column if not exists no_due boolean not null default false;
+-- The email's subject and its web links (at most 5, no unsubscribe links), shown on its card.
+alter table mail_finds add column if not exists subject text not null default '';
+alter table mail_finds add column if not exists links text[] not null default '{}';
 alter table todos add column if not exists sender text;
 alter table todos add column if not exists mail_link text;
 alter table todos add column if not exists nudged_at timestamptz;

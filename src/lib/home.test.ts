@@ -36,7 +36,7 @@ test("the planner's suggestion rides on its to-do; email finds and other suggest
       ...base,
       todos: [todo("essay", "2026-11-19T20:00")],
       suggestions: [sug("s1", "todo", "essay", "2026-11-19T15:00"), sug("gym", "routine", "r1", "2026-11-19T18:00")] as never,
-      finds: [{ id: "f1", message_id: "m", thread_id: "t", kind: "call", title: "Call Priya", start_at: at("2026-11-19T16:00"), end_at: at("2026-11-19T16:15"), summary: "Wants a call", quote: "", sender: "Priya", account_email: null, pick_time: true, sender_email: null, no_due: false }],
+      finds: [{ id: "f1", message_id: "m", thread_id: "t", kind: "call", title: "Call Priya", start_at: at("2026-11-19T16:00"), end_at: at("2026-11-19T16:15"), summary: "Wants a call", quote: "", sender: "Priya", account_email: null, pick_time: true, sender_email: null, no_due: false, subject: "", links: [] }],
       priorities: [{ key: "c:e", calendarId: "c", eventId: "e", title: "Exam", due: at("2026-11-19T17:00").toISOString(), allDay: false, severity: "critical", status: "open", reason: "Exam soon" }] as never,
     },
     now,

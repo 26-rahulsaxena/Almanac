@@ -6,7 +6,7 @@ import { fromLocal, toLocal, ymdIn } from "./plan";
 import { shiftDate } from "./recurrence";
 
 export type Part = { mimeType?: string; filename?: string; body?: { data?: string; attachmentId?: string; size?: number }; parts?: Part[]; headers?: { name: string; value: string }[] };
-export type Mail = { id: string; thread?: string; from: string; subject: string; sent: Date; text: string };
+export type Mail = { id: string; thread?: string; from: string; subject: string; sent: Date; text: string; links?: string[] };
 export type Kind = "meeting" | "call" | "deadline" | "request";
 
 // What was found: a meeting or call at a time (time), or only within part of a day (part); or a deadline; or a
@@ -37,7 +37,7 @@ export function textOf(p: Part) {
   const parts = all(p);
   const plain = parts.find((x) => x.mimeType === "text/plain")?.body?.data;
   const html = parts.find((x) => x.mimeType === "text/html")?.body?.data;
-  let t = plain
+  const t = plain
     ? decode(plain)
     : decode(html)
         .replace(/<(style|script)[\s\S]*?<\/\1>/gi, " ")
@@ -45,15 +45,33 @@ export function textOf(p: Part) {
         .replace(/<[^>]+>/g, " ")
         .replace(/&nbsp;/g, " ")
         .replace(/&amp;/g, "&");
-  t = t.split(/\r?\nOn .{0,200}wrote:\s*\r?\n/)[0]; // "On Mon, … Priya wrote:" starts the quoted reply
-  t = t
+  return newWords(t).slice(0, MAX_TEXT);
+}
+
+// Without the quoted earlier messages: "On Mon, … Priya wrote:" starts the quoted reply, and "> " lines are quoted.
+const newWords = (t: string) =>
+  t
+    .split(/\r?\nOn .{0,200}wrote:\s*\r?\n/)[0]
     .split(/\r?\n/)
     .filter((l) => !l.startsWith(">"))
     .join("\n")
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return t.slice(0, MAX_TEXT);
+
+const URL_RE = /https?:\/\/[^\s<>"'()[\]{}]+/gi;
+const NOT_WANTED = /unsubscribe|opt-?out|email-?preferences|manage-?(subscription|preferences)/i;
+
+// The web links in an email's new words (not the quoted reply, not unsubscribe links), at most 5, for its card.
+export function linksOf(p: Part) {
+  const parts = all(p);
+  const plain = parts.find((x) => x.mimeType === "text/plain")?.body?.data;
+  const html = parts.find((x) => x.mimeType === "text/html")?.body?.data;
+  const words = plain
+    ? newWords(decode(plain))
+    : [...decode(html).split(/<div[^>]*gmail_quote/i)[0].matchAll(/href\s*=\s*["'](https?:[^"']+)["']/gi)].map((m) => m[1].replace(/&amp;/g, "&")).join(" ");
+  const found = (words.match(URL_RE) ?? []).map((u) => u.replace(/[.,;:!?]+$/, ""));
+  return [...new Set(found)].filter((u) => u.length <= 500 && !NOT_WANTED.test(u) && URL.canParse(u)).slice(0, 5);
 }
 
 // "Priya Shah <priya@x.com>" → "Priya Shah"

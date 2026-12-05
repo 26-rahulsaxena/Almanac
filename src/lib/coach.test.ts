@@ -27,7 +27,7 @@ describe("what now", () => {
     const a = whatNow([ev("Meeting", "2026-11-04T15:30", "2026-11-04T16:00")], [work("Prep for exam", 120, "critical"), work("Email", 30, "low")], now, IST);
     expect(a.state).toBe("free");
     expect(a.headline).toBe("Do “Prep for exam” now.");
-    expect(a.detail).toContain("You have 1 h 30 min free, until 3:30 pm, then “Meeting”.");
+    expect(a.detail).toContain("You have 1 h 30 min free now, until 3:30 pm, then “Meeting”.");
     expect(a.picks.map((p) => [p.title, p.minutes])).toEqual([
       ["Prep for exam", 90], // 2 h job, 1 h 30 min free: make a start
       ["Email", 30],
@@ -127,6 +127,11 @@ describe("picking your own time", () => {
 });
 
 describe("today's plan", () => {
+  test("free time is counted from now, the same as What now? says", () => {
+    const now = at("2026-11-04T15:18");
+    expect(dayPlan([], [], now, IST).freeMinutes).toBe(6 * 60 + 42);
+    expect(whatNow([], [], now, IST).detail).toBe("You have 6 h 42 min free today, until 10:00 pm.");
+  });
   test("the most important work that fits each free stretch", () => {
     const events = [ev("Class 1", "2026-11-04T09:00", "2026-11-04T10:30"), ev("Class 2", "2026-11-04T10:40", "2026-11-04T12:10")];
     const p = dayPlan(events, [work("Long essay", 120, "high"), work("Quick email", 30)], at("2026-11-04T08:00"), IST);

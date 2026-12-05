@@ -157,7 +157,9 @@ export function whatNow(events: Busy[], work: Work[], now: Date, tz: string): No
     todoId: w.todoId,
     prepFor: w.prepFor,
   }));
-  const until = `You have ${length(gap)} free, until ${time(freeUntil, tz)}${next && next.start <= freeUntil ? `, then “${next.title}”` : ""}.`;
+  // Free now until the next event; with none left today, free for the rest of today.
+  const then = next && next.start <= freeUntil;
+  const until = `You have ${length(gap)} free ${then ? "now" : "today"}, until ${time(freeUntil, tz)}${then ? `, then “${next.title}”` : ""}.`;
   return picks.length
     ? { state: "free", headline: `Do “${picks[0].title}” now.`, detail: until, picks }
     : { state: "free", headline: "Nothing is waiting on you. Enjoy the break, or add a to-do.", detail: until, picks: [] };
@@ -188,6 +190,9 @@ export function dayPlan(events: Busy[], work: Work[], now: Date, tz: string): Da
   const today = ymdIn(now, tz);
   const spans = timedSpans(events).filter((s) => ymdIn(s.start, tz) === today);
   const slots = freeByDay(events, now, tz, 1, 30)[0].slots;
+  // Counted from now, like What now? (the free stretches start at the next quarter hour, for booking).
+  const q = 15 * MIN;
+  const lead = slots[0] && +slots[0].start === Math.ceil(+now / q) * q ? +slots[0].start - +now : 0;
   const left = [...work];
   const blocks: DayPlan["blocks"] = [];
   for (const slot of slots) {
@@ -202,7 +207,7 @@ export function dayPlan(events: Busy[], work: Work[], now: Date, tz: string): Da
     count: spans.length,
     first: spans[0] ? { title: spans[0].title, start: spans[0].start.toISOString() } : null,
     last: spans.at(-1) ? { title: spans.at(-1)!.title, end: spans.at(-1)!.end.toISOString() } : null,
-    freeMinutes: Math.round(slots.reduce((m, s) => m + (+s.end - +s.start) / MIN, 0)),
+    freeMinutes: Math.floor((slots.reduce((m, s) => m + (+s.end - +s.start), 0) + lead) / MIN),
     blocks,
     free: slots.map((s) => ({ start: s.start.toISOString(), end: s.end.toISOString() })),
   };

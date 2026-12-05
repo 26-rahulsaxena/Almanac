@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { setMailOn, setTaskRemind, type MailState } from "@/app/actions";
 import { EVERY_CHOICES, hourLabel, MAX_LISTS, PRESETS, type RemindMode, type TaskRemind } from "@/lib/task-remind";
 import type { Account } from "@/lib/accounts";
+import { FilterBar, useFilters, WHEN, whenOf } from "./filter-bar";
 import { GoogleSignIn, startLink } from "./google-sign-in";
 import { Select } from "./select";
 import { TimeWheel } from "./time-wheel";
@@ -20,7 +21,18 @@ const HOURS = Array.from({ length: 25 }, (_, h) => h); // 0 (12 am) … 24 (midn
 // account_email: the inbox it was found in, when it isn't the main one. pick_time: the email gave no time.
 // sender_email: their address (null on finds from before it was kept; Add reads it from the email then).
 // no_due: a request that gave no deadline; Almanac set the next day. role: the sender is someone you marked important.
-type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; role?: string | null };
+// subject and links: the email's own (empty on finds from before they were kept).
+type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject?: string; links?: string[]; role?: string | null };
+
+// Where a link goes, short: "forms.gle/abc123".
+const linkText = (u: string) => {
+  try {
+    const l = new URL(u);
+    return `${l.hostname.replace(/^www\./, "")}${l.pathname === "/" ? "" : l.pathname}`;
+  } catch {
+    return u;
+  }
+};
 
 // A moment as this device's "YYYY-MM-DD" and "HH:MM", for the date and time pickers.
 const localParts = (iso: string) => {
@@ -28,6 +40,8 @@ const localParts = (iso: string) => {
   const p = (n: number) => String(n).padStart(2, "0");
   return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: `${p(d.getHours())}:${p(d.getMinutes())}` };
 };
+
+const KIND_LABEL: Record<Find["kind"], string> = { meeting: "Meeting", call: "Call", deadline: "Deadline", request: "Request" };
 
 const when = (f: Find) => {
   const d = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString("en-IN", o);
@@ -37,13 +51,11 @@ const when = (f: Find) => {
 };
 
 // "Found in your email" (Ask-first mode): meetings, calls and deadlines the AI spotted in new mail, each with a few
-// words on what's wanted; Show words reveals the email's own words. (No Open in Gmail: on phones the link wouldn't
-// open the email.) Nothing goes on
-// the calendar until Add. Shows nothing when there's nothing waiting. inDialog: inside the header mail button's
+// words on what's wanted, who sent it, the email's subject and words highlighted, and its links to open. (No Open in
+// Gmail: on phones the link wouldn't open the email.) Nothing goes on the calendar until Add. Shows nothing when there's nothing waiting. inDialog: inside the header mail button's
 // pop-up, which has its own title, so no card or heading; onCount hears how many are waiting.
 export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { version: number; onCalendarChange: () => void; inDialog?: boolean; onCount?: (n: number) => void }) {
   const [list, setList] = useState<Find[] | null>(null);
-  const [shown, setShown] = useState<Set<string>>(new Set()); // cards showing the email's own words
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The time picked on a card whose email gave none ("YYYY-MM-DD", "HH:MM", in this device's time zone).
@@ -77,6 +89,20 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
     }
   }
 
+  const now = new Date();
+  const filters = useFilters(list, [
+    { key: "who", label: "People", of: (f) => (f.role ? `${f.sender} · ${f.role}` : undefined) },
+    { key: "when", label: "When", of: (f) => whenOf(f.start_at, now), order: WHEN },
+    { key: "kind", label: "Type", of: (f) => KIND_LABEL[f.kind], order: Object.values(KIND_LABEL) },
+    {
+      key: "only",
+      label: "Show only",
+      of: (f) => [f.pick_time && f.end_at ? "Needs a time" : "", f.links?.length ? "Has links" : "", f.no_due ? "No deadline given" : ""].filter(Boolean),
+      order: ["Needs a time", "Has links", "No deadline given"],
+    },
+  ]);
+  const cards = list?.filter(filters.matches) ?? [];
+
   if (!list?.length) return null;
   return (
     <motion.section aria-labelledby={inDialog ? undefined : "mail-title"} initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className={inDialog ? "" : "rounded-2xl border border-accent/50 bg-surface p-4"}>
@@ -85,15 +111,13 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
           Found in your email
         </h2>
       )}
+      <div className="mt-3">
+        <FilterBar filters={filters} id="mail-filters" />
+      </div>
+      {!cards.length && <p className="mt-3 text-xs text-muted">Nothing here matches these filters.</p>}
       <ul className="mt-3 space-y-3">
         <AnimatePresence initial={false}>
-          {list.map((f) => {
-            const open = shown.has(f.id) || !f.summary; // found before summaries existed: the words are all there is
-            const toggle = () => {
-              const next = new Set(shown);
-              if (!next.delete(f.id)) next.add(f.id);
-              setShown(next);
-            };
+          {cards.map((f) => {
             // No time in the email: you pick one (it starts at Almanac's suggestion) and the card shows what you picked.
             // Any other card can do the same with Change: a meeting or call keeps its length, a to-do is due then.
             const asked = f.pick_time && !!f.end_at;
@@ -107,45 +131,57 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
             const start = choose ? new Date(`${pick.date}T${pick.time}`) : null;
             const shownTimes = !start ? f : f.end_at ? { ...f, start_at: start.toISOString(), end_at: new Date(+start + (+new Date(f.end_at) - +new Date(f.start_at))).toISOString() } : { ...f, start_at: start.toISOString() };
             return (
-            <motion.li key={f.id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="text-sm">
+            <motion.li key={f.id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden rounded-2xl border border-line bg-paper text-sm shadow-sm">
+              {/* Each email in a box of its own; the padding is inside so it folds away with the box. */}
+              <div className="p-4">
               <p className="break-words font-medium leading-snug">{f.title}</p>
               <p className="mt-0.5 text-xs text-muted">
                 <span className="font-semibold text-ink">{when(shownTimes)}</span> · {f.kind === "deadline" ? "to-do" : f.kind}
                 {f.no_due && <span> · no deadline given</span>}
                 {f.account_email && <span className="break-all"> · in {f.account_email}</span>}
               </p>
-              {/* Who sent it: name and address (the address is missing on finds from before it was kept). */}
-              <p className="mt-0.5 break-words text-xs text-muted">
-                From <span className="font-medium text-ink">{f.sender}</span>
-                {f.role && <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-ink">{f.role}</span>}
-                {f.sender_email && f.sender.toLowerCase() !== f.sender_email && (
-                  <>
-                    {" · "}
-                    <a href={`mailto:${f.sender_email}`} className="break-all hover:underline">
+              {/* Who sent it, in a box of its own: name and address (missing on finds from before it was kept). */}
+              <div className="mt-2 flex items-center gap-2.5 rounded-xl border border-line bg-ink/[0.04] px-3 py-2">
+                <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-accent/15 text-xs font-semibold text-ink">
+                  {f.sender.trim().charAt(0).toUpperCase() || "?"}
+                </span>
+                <div className="min-w-0 flex-1 text-xs">
+                  <p className="break-words font-medium text-ink">
+                    {f.sender}
+                    {f.role && <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium">{f.role}</span>}
+                  </p>
+                  {f.sender_email && f.sender.toLowerCase() !== f.sender_email && (
+                    <a href={`mailto:${f.sender_email}`} className="block break-all text-muted hover:text-ink hover:underline">
                       {f.sender_email}
                     </a>
-                  </>
-                )}
-              </p>
-              {f.summary && <p className="mt-1 break-words leading-snug">{f.summary}</p>}
-              <AnimatePresence initial={false}>
-                {open && f.quote && (
-                  <motion.p
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="mt-1 overflow-hidden break-words border-l-2 border-line pl-2 text-xs italic text-muted"
-                  >
-                    “{f.quote}”
-                  </motion.p>
-                )}
-              </AnimatePresence>
-              <p className="mt-1 flex gap-3 text-xs">
-                {f.summary && f.quote && (
-                  <button type="button" aria-expanded={open} onClick={toggle} className="font-medium text-accent hover:underline">
-                    {open ? "Hide words" : "Show words"}
-                  </button>
-                )}
+                  )}
+                </div>
+              </div>
+              {f.summary && <p className="mt-2 break-words leading-snug">{f.summary}</p>}
+              {/* The email itself, highlighted: its subject and the words that asked. */}
+              {(f.subject || f.quote) && (
+                <div className="mt-2 rounded-xl border-l-[3px] border-accent bg-accent/10 px-3 py-2 text-xs">
+                  {f.subject && <p className="break-words font-medium text-ink">{f.subject}</p>}
+                  {f.quote && <p className={`break-words italic text-ink/80 ${f.subject ? "mt-0.5" : ""}`}>“{f.quote}”</p>}
+                </div>
+              )}
+              {/* The email's links, to open straight from here; the address shows where each one goes. */}
+              {!!f.links?.length && (
+                <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Links in the email">
+                  {f.links.map((u) => (
+                    <li key={u} className="min-w-0 max-w-full">
+                      <a href={u} target="_blank" rel="noopener noreferrer" className="flex min-w-0 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs hover:border-ink/40">
+                        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-3.5 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                        </svg>
+                        <span className="truncate">{linkText(u)}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-2 flex gap-3 text-xs">
                 {!asked && (
                   <button type="button" aria-expanded={choose} onClick={flip} className="font-medium text-accent hover:underline">
                     {choose ? "Keep Almanac's time" : f.end_at ? "Change time" : "Change date"}
@@ -195,6 +231,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                 <button type="button" disabled={!!busy} onClick={() => answer(f.id, "dismiss")} className="rounded-full border border-line px-3 py-1 text-xs hover:border-ink/40 disabled:opacity-50">
                   Not now
                 </button>
+              </div>
               </div>
             </motion.li>
             );

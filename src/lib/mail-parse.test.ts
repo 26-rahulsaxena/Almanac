@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseFinds, senderEmail, senderName, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
+import { linksOf, parseFinds, senderEmail, senderName, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
 
 const TZ = "Asia/Kolkata";
 const now = new Date("2026-11-12T11:20:00+05:30"); // Thursday
@@ -21,6 +21,12 @@ describe("the text that's read", () => {
   });
   it("reads html when there's no plain text", () => {
     expect(textOf({ mimeType: "text/html", body: { data: b64("<p>Meet me <b>tomorrow</b></p><style>p{}</style>") } })).toBe("Meet me tomorrow");
+  });
+  it("keeps the email's own links, not the quoted ones or unsubscribe", () => {
+    const text = "Form: https://forms.gle/abc123. Slides (https://docs.google.com/x?id=1&a=b), again https://forms.gle/abc123\nhttps://x.com/unsubscribe?u=1\n\nOn Wed, Priya wrote:\n> old https://old.example.com";
+    expect(linksOf(mail(text))).toEqual(["https://forms.gle/abc123", "https://docs.google.com/x?id=1&a=b"]);
+    const html = '<p><a href="https://meet.google.com/abc-defg-hij">Join</a> <a href="mailto:a@b.c">x</a></p><div class="gmail_quote"><a href="https://old.example.com">o</a></div>';
+    expect(linksOf({ mimeType: "text/html", body: { data: b64(html) } })).toEqual(["https://meet.google.com/abc-defg-hij"]);
   });
   it("names the sender", () => expect(senderName('"Priya Shah" <priya@x.com>')).toBe("Priya Shah"));
   it("finds the sender's address, for the invite", () => {

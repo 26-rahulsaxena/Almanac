@@ -1,10 +1,11 @@
 "use client";
 import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
+import { FilterBar, useFilters, WHEN, whenOf } from "./filter-bar";
 import { Fold, TURN } from "./fold";
 import { useState, type ReactNode } from "react";
 import type { Priority } from "@/lib/priorities";
 import { Emph } from "./coach";
-import { latestSafe, laterOptions, RED_DAYS, SEVERITIES, splitNow, WINDOW_DAYS, withOrder, type Severity } from "@/lib/priority";
+import { CATEGORY_LABEL, latestSafe, laterOptions, RED_DAYS, SEVERITIES, splitNow, WINDOW_DAYS, withOrder, type Severity } from "@/lib/priority";
 
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 export const sevColor = (s: Severity) => `var(--sev-${s})`;
@@ -53,16 +54,21 @@ export function PrioritiesPanel({ items, onAction, onOrder: saveOrder }: Props) 
       if (!n.delete(label)) n.add(label);
       return n;
     });
-  // Only what's from, or with, one person you marked important. Dragging is off meanwhile: your order covers every card.
-  const [who, setWho] = useState<string | null>(null);
-  const people = [...new Map((items ?? []).flatMap((p) => (p.person ? [[p.person.email, { ...p.person, role: p.vip }] as const] : []))).values()];
-  const active = people.some((x) => x.email === who) ? who : null;
-  const mine = (p: Priority) => !active || p.person?.email === active;
-  const onOrder = active ? undefined : saveOrder;
+  const now = new Date();
+  // Filters: who it's from or with, when, how urgent, what kind, where from. Dragging is off meanwhile: your order
+  // covers every card. Do now / Do later stay as they are for the whole list; filters only hide cards.
+  const filters = useFilters(items, [
+    { key: "who", label: "People", of: (p) => p.person && `${p.person.name || p.person.email}${p.vip ? ` · ${p.vip}` : ""}` },
+    { key: "when", label: "When", of: (p) => whenOf(p.due, now), order: WHEN },
+    { key: "level", label: "Urgent", of: (p) => SEVERITY_LABEL[p.severity], order: [...SEVERITIES].reverse().map((s) => SEVERITY_LABEL[s]) },
+    { key: "kind", label: "Type", of: (p) => CATEGORY_LABEL[p.category], order: Object.values(CATEGORY_LABEL) },
+    { key: "from", label: "From", of: (p) => (p.calendarId === "todo" ? "Email" : p.calendarId.startsWith("tasks~") ? "Google Tasks" : "Calendar"), order: ["Email", "Calendar", "Google Tasks"] },
+  ]);
+  const mine = filters.matches;
+  const onOrder = filters.active.length ? undefined : saveOrder;
   const open = items?.filter((p) => p.status !== "done" && mine(p)) ?? [];
   // Everything is in a section, low ones too; the sections fold instead.
   const shown = items && [...items].sort((a, b) => +new Date(a.due) - +new Date(b.due));
-  const now = new Date();
   const [doing, later] = splitNow(shown?.filter((p) => p.status !== "done") ?? [], now);
   const groups: [string, Priority[]][] = [
     ["Do now", withOrder(doing).filter(mine)],
@@ -90,7 +96,9 @@ export function PrioritiesPanel({ items, onAction, onOrder: saveOrder }: Props) 
                 ? "Reading your calendar…"
                 : open.length
                   ? `${open.length} in the next ${WINDOW_DAYS} days`
-                  : `Nothing coming up in the next ${WINDOW_DAYS} days.`}
+                  : filters.active.length
+                    ? "Nothing open matches these filters."
+                    : `Nothing coming up in the next ${WINDOW_DAYS} days.`}
               {ordered && onOrder && (
                 <>
                   {" · "}
@@ -101,22 +109,9 @@ export function PrioritiesPanel({ items, onAction, onOrder: saveOrder }: Props) 
               )}
             </p>
           </div>
-          {people.length > 0 && (
-            <div role="group" aria-label="Show priorities from" className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 pb-0.5">
-              {[{ email: null, name: "Everyone", role: undefined }, ...people].map((x) => (
-                <button
-                  key={x.email ?? "all"}
-                  type="button"
-                  aria-pressed={active === x.email}
-                  onClick={() => setWho(x.email)}
-                  className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs transition-colors ${active === x.email ? "border-ink bg-ink text-paper" : "border-line hover:border-ink/40"}`}
-                >
-                  {x.name || x.email}
-                  {x.role && <span className="opacity-70"> · {x.role}</span>}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="mt-3">
+            <FilterBar filters={filters} id="pri-filters" />
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4 lg:pb-28">
