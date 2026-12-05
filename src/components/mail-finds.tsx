@@ -19,8 +19,8 @@ const HOURS = Array.from({ length: 25 }, (_, h) => h); // 0 (12 am) … 24 (midn
 
 // account_email: the inbox it was found in, when it isn't the main one. pick_time: the email gave no time.
 // sender_email: their address (null on finds from before it was kept; Add reads it from the email then).
-// no_due: a request that gave no deadline; Almanac set the next day.
-type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean };
+// no_due: a request that gave no deadline; Almanac set the next day. role: the sender is someone you marked important.
+type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; role?: string | null };
 
 // A moment as this device's "YYYY-MM-DD" and "HH:MM", for the date and time pickers.
 const localParts = (iso: string) => {
@@ -117,6 +117,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
               {/* Who sent it: name and address (the address is missing on finds from before it was kept). */}
               <p className="mt-0.5 break-words text-xs text-muted">
                 From <span className="font-medium text-ink">{f.sender}</span>
+                {f.role && <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-ink">{f.role}</span>}
                 {f.sender_email && f.sender.toLowerCase() !== f.sender_email && (
                   <>
                     {" · "}

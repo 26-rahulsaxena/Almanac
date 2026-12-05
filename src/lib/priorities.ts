@@ -2,8 +2,12 @@ import { getTask, listCalendars, listEvents, TASKS, type Ev } from "./calendar";
 import { sql } from "./db";
 import { gcal } from "./google";
 import { aiRatings, type RateItem, type Rating } from "./ai-priority";
-import { byPriority, effective, isTracked, NEAR_DAYS, suggest, timeLeft, titleKey, WINDOW_DAYS, type Category, type Severity, type Status } from "./priority";
+import { importantPeople, personFinder } from "./people";
+import { freeByDay, freeMinutesBefore } from "./plan";
+import { byPriority, effective, isTracked, knownTitle, NEAR_DAYS, SEVERITIES, squeeze, suggest, timeLeft, titleKey, up, WINDOW_DAYS, type Category, type Severity, type Status } from "./priority";
 import { midnightIn } from "./reminders";
+import { length } from "./time";
+import { titleKinds } from "./title-kinds";
 
 export type Priority = {
   key: string; // calendarId:eventId
@@ -27,12 +31,14 @@ export type Priority = {
   from?: string; // a to-do from an email: who asked, and the email in Gmail
   link?: string;
   rank?: number; // where you dragged it (users.priority_order); none: by date
+  vip?: string; // from, or with, someone you marked important: their role ("HOD")
+  person?: { email: string; name: string }; // and who they are, for the filter
 };
 
 // The calendarId of a to-do from an email in Priorities (its eventId is the to-do's id).
 export const TODO = "todo";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-type MailTodo = { id: string; title: string; due_at: Date; sender: string | null; mail_link: string; task_id: string | null; calendar_id: string | null; event_id: string | null };
+type MailTodo = { id: string; title: string; minutes: number; due_at: Date; sender: string | null; sender_email: string | null; mail_link: string; task_id: string | null; calendar_id: string | null; event_id: string | null };
 
 // The to-do a Priorities item is (a "where" condition): the email to-do itself, or the to-do booked as that event.
 export const todoOf = (calendarId: string, eventId: string) =>
@@ -74,19 +80,35 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
   const near = +now + NEAR_DAYS * 86_400_000;
   const calendars = (await listCalendars(userId)).filter((c) => !hidden.includes(c.id));
   const calendarName = new Map(calendars.map((c) => [c.id, c.name]));
-  const [events, states, rules, todos, mailTodos, [mine]] = await Promise.all([
+  const [events, states, rules, todos, mailTodos, [mine], important] = await Promise.all([
     listEvents(userId, calendars.map((c) => c.id), now.toISOString(), until.toISOString()),
     sql<State[]>`select calendar_id, event_id, is_deadline, status, next_check_at, later_count from deadline_states where user_id = ${userId}`,
     sql<{ title_key: string; severity: Severity }[]>`select title_key, severity from severity_rules where user_id = ${userId}`,
     // Unbooked to-dos are rated in the same AI request, for What now? and Today (they aren't listed here).
-    sql<{ id: string; title: string; minutes: number; due_at: Date | null }[]>`
-      select id, title, minutes, due_at from todos where user_id = ${userId} and not done and event_id is null`,
+    sql<{ id: string; title: string; minutes: number; due_at: Date | null; sender: string | null; sender_email: string | null }[]>`
+      select id, title, minutes, due_at, sender, sender_email from todos where user_id = ${userId} and not done and event_id is null`,
     // To-dos from email are listed, overdue ones too, until done.
     sql<MailTodo[]>`
-      select id, title, due_at, sender, mail_link, task_id, calendar_id, event_id from todos
+      select id, title, minutes, due_at, sender, sender_email, mail_link, task_id, calendar_id, event_id from todos
       where user_id = ${userId} and not done and mail_link is not null and due_at < ${until}`,
     sql<{ priority_order: string[] }[]>`select priority_order from users where id = ${userId}`,
+    importantPeople(userId),
   ]);
+  // Titles the rules' words can't read ("Maths ka paper"): the AI says what they are, once per title (title-kinds.ts).
+  const kinds = await titleKinds(userId, events.filter((e) => !e.done && !e.calendarId.includes("#holiday@") && !knownTitle(e.title)).map((e) => titleKey(e.title)), rate).catch((err) => {
+    console.error("Title kinds:", err);
+    return new Map<string, Category>();
+  });
+  // Free waking time before each due date, against the work still to do for it: prep the AI said a deadline needs,
+  // less prep blocks already booked for it; an email to-do's own time, unless it's booked.
+  const free = freeByDay(events, now, timeZone, days + 1, 15);
+  const booked = new Map<string, number>();
+  for (const e of events) {
+    if (e.prep && !e.allDay && +new Date(e.end) > +now) booked.set(e.prep, (booked.get(e.prep) ?? 0) + (+new Date(e.end) - Math.max(+new Date(e.start), +now)) / 60_000);
+  }
+  const work = new Map<string, number>();
+  // Someone you marked important: their requests, and meetings with them, one level higher.
+  const personOf = personFinder(important);
   const rankOf = new Map((mine?.priority_order ?? []).map((k, i) => [k, i]));
   const stateOf = new Map(states.map((s) => [`${s.calendar_id}:${s.event_id}`, s]));
   const ruleOf = new Map(rules.map((r) => [r.title_key, r.severity]));
@@ -99,18 +121,23 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       const key = `${e.calendarId}:${e.id}`;
       if (blocks.has(key) || (e.calendarId.startsWith(TASKS) && taskIds.has(e.id))) return [];
       const s = stateOf.get(key);
-      const item = { ...e, calendarName: calendarName.get(e.calendarId), guests: e.attendees?.filter((a) => !a.self).length };
+      const item = { ...e, calendarName: calendarName.get(e.calendarId), guests: e.attendees?.filter((a) => !a.self).length, kind: kinds.get(titleKey(e.title)) };
       const declined = e.attendees?.find((a) => a.self)?.responseStatus === "declined";
       const due = dueAt(e, timeZone);
       // Out of office and focus time are about your availability, not tasks to rank; a completed Google Task is done.
       if (declined || e.away || e.done || due <= now || !isTracked(item, s?.is_deadline ?? null)) return [];
-      const { severity, reason, category } = suggest(item, due, now);
+      const person = e.attendees?.map((a) => (a.self ? undefined : personOf(a.email, a.displayName))).find(Boolean);
+      const vip = person?.role;
+      const rule = suggest(item, due, now);
+      const { category } = rule;
+      const severity = vip ? up(rule.severity, 1) : rule.severity;
+      const reason = vip ? `With your ${vip} · ${rule.reason}` : rule.reason;
       if (+due > near && category !== "deadline" && !e.calendarId.startsWith(TASKS) && s?.is_deadline !== true) return [];
       const chosen = ruleOf.get(titleKey(e.title)) ?? null;
       const status = s?.status ?? "open";
       const cal = item.calendarName;
       if (status !== "done") {
-        toRate.push({ key, title: e.title, due: due.toISOString(), end: e.allDay ? null : e.end, allDay: e.allDay, deadline: category === "deadline", guests: item.guests ?? 0, calendar: cal && !cal.includes("@") ? cal : undefined });
+        toRate.push({ key, title: e.title, due: due.toISOString(), end: e.allDay ? null : e.end, allDay: e.allDay, deadline: category === "deadline", guests: item.guests ?? 0, calendar: cal && !cal.includes("@") ? cal : undefined, vip });
       }
       return [
         {
@@ -130,6 +157,8 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
           status,
           nextCheck: s?.next_check_at?.toISOString() ?? null,
           laterCount: s?.later_count ?? 0,
+          vip,
+          person: person && { email: person.email, name: person.name },
         },
       ];
     });
@@ -139,8 +168,11 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
     const s = stateOf.get(key);
     if (s?.is_deadline === false) continue; // hidden from Priorities
     const chosen = ruleOf.get(titleKey(t.title)) ?? null;
-    const suggested = mailSeverity(t.due_at, now);
-    const from = "From your email"; // the card shows who sent it
+    const person = personOf(t.sender_email, t.sender);
+    const vip = person?.role;
+    const suggested = vip ? up(mailSeverity(t.due_at, now), 1) : mailSeverity(t.due_at, now);
+    const from = vip ? `From your ${vip}` : "From your email"; // the card shows who sent it
+    if (!t.event_id) work.set(key, t.minutes);
     list.push({
       key,
       calendarId: TODO,
@@ -158,12 +190,14 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       status: s?.status === "done" ? "open" : (s?.status ?? "open"), // done in Priorities but un-ticked in the to-do list
       nextCheck: s?.next_check_at?.toISOString() ?? null,
       laterCount: s?.later_count ?? 0,
+      vip,
+      person: person && { email: person.email, name: person.name },
       from: t.sender ?? undefined,
       link: t.mail_link,
     });
   }
   for (const t of todos) {
-    toRate.push({ key: `todo:${t.id}`, title: t.title, due: t.due_at?.toISOString() ?? "", end: null, allDay: false, deadline: false, guests: 0, todo: { minutes: t.minutes } });
+    toRate.push({ key: `todo:${t.id}`, title: t.title, due: t.due_at?.toISOString() ?? "", end: null, allDay: false, deadline: false, guests: 0, todo: { minutes: t.minutes }, vip: personOf(t.sender_email, t.sender)?.role });
   }
   const rated = await aiRatings(userId, timeZone, toRate, now, rate).catch((err) => {
     console.error("AI priority ratings:", err);
@@ -175,7 +209,24 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       const r = rated.get(`${p.key}|${p.due}`);
       if (!r || +new Date(p.due) <= +now) return p; // an overdue email to-do keeps "overdue"
       const prep = r.prep !== undefined ? { prepMinutes: r.prep, prepSessions: r.sessions } : {};
-      return { ...p, ...prep, ai: true, suggested: r.severity, reason: `${r.reason} · in ${timeLeft(new Date(p.due), now)}`, severity: effective(r.severity, p.chosen, p.laterCount) };
+      // Someone important: never below the rules' level, which already put it one higher.
+      const ai = p.vip && SEVERITIES.indexOf(p.suggested) > SEVERITIES.indexOf(r.severity) ? p.suggested : r.severity;
+      return { ...p, ...prep, ai: true, suggested: ai, reason: `${r.reason} · in ${timeLeft(new Date(p.due), now)}`, severity: effective(ai, p.chosen, p.laterCount) };
+    })
+    .map((p) => {
+      // Not enough free time left for the work it needs: higher, whatever the rules or the AI said.
+      const due = new Date(p.due);
+      const need = Math.round(work.get(p.key) ?? Math.max(0, (p.prepMinutes ?? 0) - (booked.get(p.key) ?? 0)));
+      if (due <= now || p.status === "done" || need < 15) return p;
+      const left = Math.floor(freeMinutesBefore(free, due) / 15) * 15;
+      const steps = squeeze(need, left);
+      if (!steps) return p;
+      const suggested = up(p.suggested, steps);
+      // Before the closing " · in <time left>", which the card shows in its corner.
+      const cut = p.reason.lastIndexOf(" · in ");
+      const note = ` · needs ${length(need)}, ${left ? `only ${length(left)}` : "no time"} free before then`;
+      const reason = cut >= 0 ? p.reason.slice(0, cut) + note + p.reason.slice(cut) : p.reason + note;
+      return { ...p, suggested, reason, severity: effective(suggested, p.chosen, p.laterCount) };
     })
     .sort(byPriority);
 }

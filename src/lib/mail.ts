@@ -30,7 +30,8 @@ type Inbox = GoogleAccount & { email: string; since: Date | null };
 // account_email: the inbox it came from (null: from before more than one could be read, so the main one).
 // pick_time: a meeting or call the email gave no time for; start_at is only Almanac's suggestion, you pick.
 // no_due: a request that gave no deadline (start_at is the end of the next day).
-export type MailFind = { id: string; message_id: string; thread_id: string; kind: Kind; title: string; start_at: Date; end_at: Date | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean };
+// role: the sender is someone you marked important (Settings → Planning), only on the Email tab's lists.
+export type MailFind = { id: string; message_id: string; thread_id: string; kind: Kind; title: string; start_at: Date; end_at: Date | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; role?: string | null };
 export const FIELDS = "id, message_id, coalesce(thread_id, message_id) as thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due";
 const NO_DUE_DAYS = 3; // a request with no deadline counts only from an email this recent, not a month-old "please check"
 
@@ -210,8 +211,8 @@ export async function addFind(u: User & { email: string }, f: MailFind, calendar
   } else {
     const link = gmailLink(f.account_email ?? u.email, f.thread_id);
     await sql`
-      insert into todos (user_id, title, due_at, minutes, sender, mail_link)
-      values (${u.id}, ${f.title}, ${f.start_at}, ${f.kind === "request" ? 30 : 60}, ${f.sender}, ${link})`;
+      insert into todos (user_id, title, due_at, minutes, sender, sender_email, mail_link)
+      values (${u.id}, ${f.title}, ${f.start_at}, ${f.kind === "request" ? 30 : 60}, ${f.sender}, ${f.sender_email?.toLowerCase() ?? null}, ${link})`;
   }
   await sql`update mail_finds set status = 'added' where id = ${f.id}`;
 }
@@ -227,14 +228,16 @@ async function senderOf(u: User, f: MailFind) {
   return m ? senderEmail(header(m.payload, "From")) : null;
 }
 
-// status "dismissed": the Skipped list (Not now; kept 30 days, still to come).
+// status "dismissed": the Skipped list (Not now; kept 30 days, still to come). Important senders first.
 export const waitingFinds = (userId: string, status: "waiting" | "dismissed" = "waiting") =>
   sql<MailFind[]>`
-    select ${sql.unsafe(FIELDS)} from mail_finds
-    where user_id = ${userId} and status = ${status} and start_at > now()
+    select ${sql.unsafe(FIELDS)}, p.role
+    from mail_finds
+      left join people p on p.user_id = mail_finds.user_id and p.email = lower(mail_finds.sender_email) and p.role is not null
+    where mail_finds.user_id = ${userId} and status = ${status} and start_at > now()
       -- found in an account switched on in the ☰ menu (none chosen: all); null account_email is the main one
       and exists (
         select 1 from users u where u.id = mail_finds.user_id and (cardinality(u.active_accounts) = 0 or exists (
           select 1 from google_accounts g where g.id = any(u.active_accounts)
             and (g.email = mail_finds.account_email or (mail_finds.account_email is null and g.is_main)))))
-    order by start_at`;
+    order by p.role is null, start_at`;

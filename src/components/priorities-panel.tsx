@@ -1,9 +1,10 @@
 "use client";
 import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
+import { Fold, TURN } from "./fold";
 import { useState, type ReactNode } from "react";
 import type { Priority } from "@/lib/priorities";
 import { Emph } from "./coach";
-import { doNow, latestSafe, laterOptions, RED_DAYS, SEVERITIES, WINDOW_DAYS, withOrder, type Severity } from "@/lib/priority";
+import { latestSafe, laterOptions, RED_DAYS, SEVERITIES, splitNow, WINDOW_DAYS, withOrder, type Severity } from "@/lib/priority";
 
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 export const sevColor = (s: Severity) => `var(--sev-${s})`;
@@ -41,22 +42,32 @@ export function SeverityChip({ severity }: { severity: Severity }) {
   );
 }
 
-// "Your priorities", always beside the calendar: the next 30 days in Do now and Do later (rules in doNow), each by
+// "Your priorities", always beside the calendar: the next 30 days in Do now and Do later (rules in splitNow), each by
 // date, soonest first, or in the order you dragged them to (withOrder); then what is done. With Doing / Later / Done.
-export function PrioritiesPanel({ items, onAction, onOrder }: Props) {
-  const [showLow, setShowLow] = useState(false);
-  const open = items?.filter((p) => p.status !== "done") ?? [];
-  // Low-priority items (gym, a walk…) fold away so the list stays about what matters; never what someone asked of you by email.
-  const quiet = (p: Priority) => p.severity === "low" && p.status === "open" && !p.link;
-  const lowCount = items?.filter(quiet).length ?? 0;
-  const shown = items
-    ?.filter((p) => showLow || !quiet(p))
-    .sort((a, b) => +new Date(a.due) - +new Date(b.due));
+export function PrioritiesPanel({ items, onAction, onOrder: saveOrder }: Props) {
+  // Sections you folded away; Do later and Done start folded so Do now is what you see first.
+  const [closed, setClosed] = useState(() => new Set(["Do later", "Done"]));
+  const toggle = (label: string) =>
+    setClosed((c) => {
+      const n = new Set(c);
+      if (!n.delete(label)) n.add(label);
+      return n;
+    });
+  // Only what's from, or with, one person you marked important. Dragging is off meanwhile: your order covers every card.
+  const [who, setWho] = useState<string | null>(null);
+  const people = [...new Map((items ?? []).flatMap((p) => (p.person ? [[p.person.email, { ...p.person, role: p.vip }] as const] : []))).values()];
+  const active = people.some((x) => x.email === who) ? who : null;
+  const mine = (p: Priority) => !active || p.person?.email === active;
+  const onOrder = active ? undefined : saveOrder;
+  const open = items?.filter((p) => p.status !== "done" && mine(p)) ?? [];
+  // Everything is in a section, low ones too; the sections fold instead.
+  const shown = items && [...items].sort((a, b) => +new Date(a.due) - +new Date(b.due));
   const now = new Date();
+  const [doing, later] = splitNow(shown?.filter((p) => p.status !== "done") ?? [], now);
   const groups: [string, Priority[]][] = [
-    ["Do now", withOrder(shown?.filter((p) => p.status !== "done" && doNow(p, now)) ?? [])],
-    ["Do later", withOrder(shown?.filter((p) => p.status !== "done" && !doNow(p, now)) ?? [])],
-    ["Done", shown?.filter((p) => p.status === "done") ?? []],
+    ["Do now", withOrder(doing).filter(mine)],
+    ["Do later", withOrder(later).filter(mine)],
+    ["Done", shown?.filter((p) => p.status === "done" && mine(p)) ?? []],
   ];
   // The open cards' keys as shown, with one section's new order put in.
   const keysWith = (label: string, keys?: string[]) => groups.slice(0, 2).flatMap(([l, list]) => (l === label && keys ? keys : list.map((p) => p.key)));
@@ -90,17 +101,46 @@ export function PrioritiesPanel({ items, onAction, onOrder }: Props) {
               )}
             </p>
           </div>
+          {people.length > 0 && (
+            <div role="group" aria-label="Show priorities from" className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 pb-0.5">
+              {[{ email: null, name: "Everyone", role: undefined }, ...people].map((x) => (
+                <button
+                  key={x.email ?? "all"}
+                  type="button"
+                  aria-pressed={active === x.email}
+                  onClick={() => setWho(x.email)}
+                  className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs transition-colors ${active === x.email ? "border-ink bg-ink text-paper" : "border-line hover:border-ink/40"}`}
+                >
+                  {x.name || x.email}
+                  {x.role && <span className="opacity-70"> · {x.role}</span>}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 lg:pb-28">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4 lg:pb-28">
           {groups.map(([label, list]) =>
             !list.length ? null : (
-              <div key={label}>
-                <h3 className={`font-mono text-[10px] uppercase tracking-[0.25em] ${label === "Do now" ? "text-accent" : "text-muted"}`}>
-                  {label} · {list.length}
+              // Each section is one box: its 36px header row, and when open its cards inside it, below a line. 8px apart.
+              <div key={label} className="rounded-xl border border-line">
+                <h3>
+                  <button
+                    type="button"
+                    onClick={() => toggle(label)}
+                    aria-expanded={!closed.has(label)}
+                    className={`flex h-9 w-full items-center gap-2 rounded-xl px-3 text-xs font-medium uppercase tracking-[0.12em] transition-colors hover:bg-ink/5 ${label === "Do now" ? "text-accent" : "text-muted hover:text-ink"}`}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 12 12" className={`h-3 w-3 shrink-0 ${TURN} ${closed.has(label) ? "-rotate-90" : ""}`}>
+                      <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    {label}
+                    <span className="ml-auto rounded-full bg-ink/5 px-2 py-0.5 text-[11px] tabular-nums tracking-normal">{list.length}</span>
+                  </button>
                 </h3>
+                <Fold open={!closed.has(label)}>
                 {label === "Done" || !onOrder ? (
-                  <ol className="mt-3 space-y-4">
+                  <ol className="space-y-3 border-t border-line p-3">
                     <AnimatePresence initial={false}>
                       {list.map((p, i) => (
                         <motion.li
@@ -118,7 +158,7 @@ export function PrioritiesPanel({ items, onAction, onOrder }: Props) {
                   </ol>
                 ) : (
                   // Drag a card by its handle to set your own order within this section; saved when it's let go.
-                  <Reorder.Group as="ol" axis="y" values={list.map((p) => p.key)} onReorder={(keys) => onOrder(keysWith(label, keys), false)} className="mt-3 space-y-4">
+                  <Reorder.Group as="ol" axis="y" values={list.map((p) => p.key)} onReorder={(keys) => onOrder(keysWith(label, keys), false)} className="space-y-3 border-t border-line p-3">
                     <AnimatePresence initial={false}>
                       {list.map((p, i) => (
                         <Row
@@ -138,13 +178,9 @@ export function PrioritiesPanel({ items, onAction, onOrder }: Props) {
                     </AnimatePresence>
                   </Reorder.Group>
                 )}
+                </Fold>
               </div>
             ),
-          )}
-          {lowCount > 0 && (
-            <button type="button" onClick={() => setShowLow(!showLow)} aria-expanded={showLow} className="w-full rounded-2xl border border-dashed border-line py-2 text-xs text-muted hover:text-ink">
-              {showLow ? "Hide low-priority items" : `Show ${lowCount} low-priority item${lowCount === 1 ? "" : "s"}`}
-            </button>
           )}
         </div>
     </section>
@@ -314,7 +350,10 @@ function Card({ p, onAction, grip }: { p: Priority; onAction: (a: PriorityAction
             )}
           </div>
         </div>
-        <h3 className={`mt-2.5 text-sm font-medium leading-snug ${p.status === "done" ? "line-through" : ""}`}>{title}</h3>
+        <h3 className={`mt-2.5 text-sm font-medium leading-snug ${p.status === "done" ? "line-through" : ""}`}>
+          {title}
+          {p.vip && <span className="ml-1.5 whitespace-nowrap rounded-full bg-accent/15 px-2 py-0.5 align-middle text-[11px] font-medium">{p.vip}</span>}
+        </h3>
         <p className="mt-1.5 text-xs text-muted">
           {p.category === "deadline" ? "Complete by" : "Starts"}{" "}
           <span className={`font-semibold ${red ? "" : "text-ink"}`} style={red ? { color: "var(--sev-critical)" } : undefined}>{p.allDay ? `${day(due, now)}, all day` : `${day(due, now)}, ${clock(due)}`}</span>

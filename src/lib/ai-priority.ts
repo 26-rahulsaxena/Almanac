@@ -13,7 +13,8 @@ import { profileLine } from "./profile";
 import { length } from "./time";
 
 // todo: an unbooked to-do (key "todo:<id>", due "" when it has no due date), with how long it takes.
-export type RateItem = { key: string; title: string; due: string; end: string | null; allDay: boolean; deadline: boolean; guests: number; calendar?: string; todo?: { minutes: number } };
+// vip: someone on it the person marked important, by role ("HOD").
+export type RateItem = { key: string; title: string; due: string; end: string | null; allDay: boolean; deadline: boolean; guests: number; calendar?: string; vip?: string; todo?: { minutes: number } };
 // prep, sessions: on deadlines, the minutes of preparation it's worth and how many sittings to split them into.
 export type Rating = { key: string; due: string; severity: Severity; reason: string; prep?: number; sessions?: number };
 
@@ -35,11 +36,13 @@ Levels:
 - medium: worth doing; can move if needed.
 - low: optional or easy to move (leisure, routine).
 
+Titles may be in any language or a mix (English, Hindi, Hinglish…): read them for what they mean ("Maths ka paper" is an exam).
+
 Weigh:
 - How soon it starts or is due. Something starting within a few hours usually outranks something due tomorrow, unless the later one is clearly far more important.
 - What's at stake: exams, submissions, interviews and client work, then meetings with other people, then personal plans, then leisure.
 - A preparation block takes on the importance of what it prepares for.
-- Other people involved raise it; "optional", "practice" or "draft" lower it.
+- Other people involved raise it, someone they marked important ("with their HOD", "asked by their Dean") clearly more; "optional", "practice" or "draft" lower it.
 - Items marked "to-do" are on their to-do list with no time booked yet; rate them the same way.
 
 For each item marked "due" (a deadline), also say how much preparation it's worth before then: "prep", total minutes (0 if there's nothing to prepare, 15 for something quick like submitting a form, a few hours for an exam or certification), and "sessions", how many sittings to split it into (1 to 5; more when it's big and there are days left).
@@ -53,9 +56,9 @@ export function ratingList(items: RateItem[], tz: string) {
   const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" });
   return items
     .map((i, n) => {
-      if (i.todo) return `${n + 1}. "${i.title.replace(/"/g, "'")}" · to-do, takes ${length(i.todo.minutes)} · ${i.due ? `due ${day(i.due)} ${time(i.due)}` : "no due date"}`;
+      if (i.todo) return `${n + 1}. "${i.title.replace(/"/g, "'")}" · to-do, takes ${length(i.todo.minutes)} · ${i.due ? `due ${day(i.due)} ${time(i.due)}` : "no due date"}${i.vip ? ` · asked by their ${i.vip.replace(/"/g, "'")} (marked important)` : ""}`;
       const when = i.allDay ? `${day(i.due)}, all day` : `${i.deadline ? "due" : "starts"} ${day(i.due)} ${time(i.due)}${i.end ? `–${time(i.end)}` : ""}`;
-      return `${n + 1}. "${i.title.replace(/"/g, "'")}" · ${when}${i.guests ? ` · with ${i.guests} other ${i.guests === 1 ? "person" : "people"}` : ""}${i.calendar ? ` · calendar "${i.calendar}"` : ""}`;
+      return `${n + 1}. "${i.title.replace(/"/g, "'")}" · ${when}${i.guests ? ` · with ${i.guests} other ${i.guests === 1 ? "person" : "people"}` : ""}${i.vip ? ` · with their ${i.vip.replace(/"/g, "'")} (marked important)` : ""}${i.calendar ? ` · calendar "${i.calendar}"` : ""}`;
     })
     .join("\n");
 }
@@ -96,7 +99,7 @@ export async function aiRatings(userId: string, tz: string, all: RateItem[], now
   const about = profileLine(user?.profile);
   // New answers in "About you", or a level you set, count as a change, so the list is re-rated with them.
   const signature = createHash("sha1")
-    .update(about + "\n" + mine.map((r) => `${r.title_key}=${r.severity}`).join(",") + "\n" + items.map((i) => `${i.key}|${i.due}|${i.title}`).join("\n"))
+    .update(about + "\n" + mine.map((r) => `${r.title_key}=${r.severity}`).join(",") + "\n" + items.map((i) => `${i.key}|${i.due}|${i.title}|${i.vip ?? ""}`).join("\n"))
     .digest("hex");
   let ratings = row?.ratings ?? [];
   const age = row ? +now - +row.rated_at : Infinity;

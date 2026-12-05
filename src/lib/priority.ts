@@ -12,13 +12,22 @@ export const WINDOW_DAYS = 30;
 export const NEAR_DAYS = 5;
 // A "complete by" date this close is shown in red.
 export const RED_DAYS = 15;
-// Do now: overdue or due within NOW_DAYS, or Critical/High and due within URGENT_DAYS. Everything else is Do later.
+// Do now: overdue or due within NOW_DAYS, or Critical/High and due within URGENT_DAYS, and only the NOW_MAX most
+// urgent of those (byPriority) so it stays a short list. Everything else is Do later.
 export const NOW_DAYS = 2;
 export const URGENT_DAYS = 7;
+export const NOW_MAX = 5;
 export function doNow(p: { severity: Severity; due: string | Date }, now: Date) {
   const days = (+new Date(p.due) - +now) / 86_400_000;
   return days < NOW_DAYS || ((p.severity === "critical" || p.severity === "high") && days < URGENT_DAYS);
 }
+// Open items into [Do now, Do later], each keeping the order it came in.
+export function splitNow<T extends { severity: Severity; status: Status; due: string }>(open: T[], now: Date): [T[], T[]] {
+  const pick = new Set(open.filter((p) => doNow(p, now)).sort(byPriority).slice(0, NOW_MAX));
+  return [open.filter((p) => pick.has(p)), open.filter((p) => !pick.has(p))];
+}
+// Work still to do against free time left before it's due: none to spare → two levels up, less than double → one.
+export const squeeze = (work: number, free: number) => (work <= 0 ? 0 : free < work ? 2 : free < work * 2 ? 1 : 0);
 // Your own order (rank, from dragging cards) over date order: ranked items take the places ranked items hold in the
 // date order, in rank order; the rest keep their places, so a new item still lands by its date.
 export function withOrder<T extends { rank?: number }>(byDate: T[]): T[] {
@@ -60,7 +69,11 @@ const KINDS: [Category, RegExp, number][] = [
 ];
 const SMALL_WORDS = /\b(practice|optional|reading|draft|mock)\b/i;
 
-export type Item = { calendarId: string; calendarName?: string; title: string; description?: string; busy?: boolean; guests?: number };
+// kind: what the AI read the title as (title-kinds.ts), for titles with none of the words below (any language).
+export type Item = { calendarId: string; calendarName?: string; title: string; description?: string; busy?: boolean; guests?: number; kind?: Category };
+const IMPORTANCE: Record<Category, number> = { deadline: 3, work: 2, personal: 1, leisure: 0, other: 1 };
+// Whether the rules can tell what a title is from its own words; the AI reads the rest.
+export const knownTitle = (title: string) => /^s*prep(are|aration)?/i.test(title) || KINDS.some(([, words]) => words.test(title));
 
 export function classify(e: Item): { category: Category; word?: string; importance: number } {
   // Time to prepare for a deadline is work, not the deadline: "Prepare for exam" isn't the exam.
@@ -71,6 +84,7 @@ export function classify(e: Item): { category: Category; word?: string; importan
       const m = text.match(words);
       if (m) return { category, word: m[0].toLowerCase(), importance };
     }
+    if (e.kind && e.kind !== "other") return { category: e.kind, importance: IMPORTANCE[e.kind] };
   }
   // No telling words: a personal calendar means personal; other people invited means a work-style meeting.
   if (/family|personal|birthday/i.test(e.calendarName ?? "")) return { category: "personal", importance: 1 };
@@ -87,7 +101,7 @@ export function isTracked(e: Item, manual: boolean | null) {
   return !!e.busy || ["deadline", "work"].includes(classify(e).category);
 }
 
-const up = (s: Severity, steps: number) => SEVERITIES[Math.min(SEVERITIES.length - 1, Math.max(0, SEVERITIES.indexOf(s) + steps))];
+export const up = (s: Severity, steps: number) => SEVERITIES[Math.min(SEVERITIES.length - 1, Math.max(0, SEVERITIES.indexOf(s) + steps))];
 
 // Suggested severity: how important the kind of task is, lowered the further away it is
 // (full within 24 h, one level less within 3 days, two less beyond), and one level higher when it's within

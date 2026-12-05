@@ -66,3 +66,8 @@ test("the AI is told the levels the person set themselves", () => {
   expect(p).toContain(`Levels this person set themselves (rate these and similar items the same way): "team 'sync'" low; "gym" high`);
   expect(ratingPrompt(now, IST)).not.toContain("Levels this person set");
 });
+
+test("an item with someone marked important says so", () => {
+  const list = ratingList([{ ...items[0], guests: 1, vip: "HOD" }], IST);
+  expect(list).toContain("with 1 other person · with their HOD (marked important)");
+});

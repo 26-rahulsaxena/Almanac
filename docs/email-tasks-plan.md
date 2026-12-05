@@ -47,6 +47,7 @@ Agreed on 4 Dec 2026. Parts 1 to 4 are built; the workspace ideas are not built 
 - Each task is sorted into one of the two by its deadline and priority, using rules, not the AI.
 - Tokens: none.
 - Built as: `doNow` in `src/lib/priority.ts`: Do now is overdue or due within 2 days (`NOW_DAYS`), or Critical/High and due within 7 days (`URGENT_DAYS`); the rest is Do later. The Priorities panel shows Do now, Do later, then Done, each by date. Changing a level moves the card at once.
+- Since then: Do now holds only the 5 most urgent (`NOW_MAX`, `splitNow`); the sections fold. A deadline's prep (less prep already booked) or an email to-do's time is weighed against free waking time before it's due (`squeeze`: none to spare two levels up, under double one). Titles the rules' English words can't read are classified by the AI once per title, in any language (`src/lib/title-kinds.ts`, table `title_kinds`).
 
 ### Part 4: your own priority and order, and skipped tasks
 - Drag tasks to set your own order. Almanac remembers it.
@@ -57,6 +58,7 @@ Agreed on 4 Dec 2026. Parts 1 to 4 are built; the workspace ideas are not built 
 
 ### Personal workspace ideas (all accepted)
 1. **Important people.** Mark someone (HOD, Dean, an industry contact) as Important, and their requests rank higher. Almanac also learns whose requests you deal with quickly. Uses the `people` table. Tokens: none.
+   - Built as: Settings → Planning → Important people (`src/components/important-people.tsx`, `/api/people`). A role (sample chips: HOD, Dean, Principal… or your own) goes in `people.role`. Their email to-dos and meetings with them go one level up (`src/lib/priorities.ts`), the AI is told and never rates them below that, their Email cards come first with a role chip. Scan my email (`src/lib/people-scan.ts`) reads only Gmail headers from the last 90 days and suggests up to 12 people; no AI. Not built yet: learning whose requests you deal with quickly.
 2. **Students / Faculty / Industry tags, with a filter.** The AI tags each task in the call that reads the email. Tokens: almost none.
 3. **Grouping alike requests.** For example, "Verify 12 students' documents" becomes one task with a checklist. Tokens: a little, in the same email call.
 4. **Waiting for a reply.** Remind the user to follow up when someone hasn't answered their email in 3 days. Uses Gmail headers only. Tokens: none.

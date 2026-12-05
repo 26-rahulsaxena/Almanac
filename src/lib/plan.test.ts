@@ -1,7 +1,7 @@
 // The server may run in UTC; planning must still follow the user's zone (India here).
 process.env.TZ = "UTC";
 import { describe, expect, test } from "vitest";
-import { freeByDay, fromLocal, pickSlot, toLocal } from "./plan";
+import { freeByDay, freeMinutesBefore, fromLocal, pickSlot, toLocal } from "./plan";
 
 const tz = "Asia/Kolkata";
 const at = (s: string) => fromLocal(s, tz)!;
@@ -44,4 +44,10 @@ describe("first slot for a task", () => {
     expect(pickSlot(busy, at("2026-11-03T12:30"), tz, 60, at("2026-11-04T08:30"))).toBeNull();
     expect(show(pickSlot(busy, at("2026-11-03T12:30"), tz, 60, at("2026-11-04T09:00"))!)).toBe("2026-11-04T08:00-09:00");
   });
+});
+
+test("free minutes before a due time: waking hours only, busy time left out, the last slot cut at the due time", () => {
+  const days = freeByDay([ev("2026-11-03T10:00", "2026-11-03T12:00")], at("2026-11-03T08:00"), tz, 2, 15);
+  expect(freeMinutesBefore(days, at("2026-11-03T13:00"))).toBe(3 * 60); // 8–10 and 12–1
+  expect(freeMinutesBefore(days, at("2026-11-04T09:00"))).toBe((14 - 2) * 60 + 60); // the rest of today, then 8–9
 });

@@ -1,6 +1,6 @@
 process.env.TZ = "Asia/Kolkata";
 import { describe, expect, test } from "vitest";
-import { byPriority, classify, doNow, withOrder, effective, isTracked, laterOptions, latestSafe, suggest, titleKey } from "./priority";
+import { byPriority, classify, doNow, knownTitle, NOW_MAX, splitNow, squeeze, withOrder, effective, isTracked, laterOptions, latestSafe, suggest, titleKey } from "./priority";
 
 const now = new Date(2026, 10, 3, 14, 0); // Tue 3 Nov, 2 pm IST
 const inHours = (h: number) => new Date(+now + h * 3_600_000);
@@ -139,4 +139,30 @@ test("your own order: dragged items keep their order, new ones land by date", ()
   const p = (key: string, rank?: number) => ({ key, ...(rank !== undefined && { rank }) });
   expect(withOrder([p("a", 1), p("b"), p("c", 0)]).map((x) => x.key)).toEqual(["c", "b", "a"]);
   expect(withOrder([p("a"), p("b")]).map((x) => x.key)).toEqual(["a", "b"]);
+});
+
+test("Do now keeps only the most urgent few; the rest wait in Do later, both in the order given", () => {
+  const now = new Date("2026-11-03T09:00:00Z");
+  const at = (h: number) => new Date(+now + h * 3_600_000).toISOString();
+  const items = Array.from({ length: NOW_MAX + 2 }, (_, i) => ({ key: String(i), status: "open" as const, due: at(i + 1), severity: (i === NOW_MAX + 1 ? "critical" : "medium") as "critical" | "medium" }));
+  items.push({ key: "far", status: "open", due: at(24 * 20), severity: "critical" });
+  const [soon, later] = splitNow(items, now);
+  expect(soon.map((p) => p.key)).toEqual(["0", "1", "2", "3", String(NOW_MAX + 1)]); // the critical one gets in
+  expect(later.map((p) => p.key)).toEqual(["4", "5", "far"]);
+});
+
+test("work against free time: none to spare is two levels up, less than double one", () => {
+  expect(squeeze(120, 60)).toBe(2);
+  expect(squeeze(120, 180)).toBe(1);
+  expect(squeeze(120, 240)).toBe(0);
+  expect(squeeze(0, 0)).toBe(0);
+});
+
+test("titles in other languages: the AI's reading counts when the rules' words don't match", () => {
+  const e = { calendarId: "c", title: "Maths ka paper" };
+  expect(knownTitle(e.title)).toBe(false);
+  expect(classify(e).category).toBe("other");
+  expect(classify({ ...e, kind: "deadline" })).toEqual({ category: "deadline", importance: 3 });
+  expect(classify({ ...e, title: "Team meeting", kind: "leisure" }).category).toBe("work"); // the words win
+  expect(knownTitle("Prepare slides")).toBe(true);
 });

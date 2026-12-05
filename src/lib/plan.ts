@@ -56,3 +56,7 @@ export function pickSlot(events: Busy[], now: Date, timeZone: string, minutes: n
   }
   return null;
 }
+
+// Free minutes from freeByDay's slots that end before `before` (a slot running past it counts up to it).
+export const freeMinutesBefore = (days: { slots: Interval[] }[], before: Date) =>
+  days.reduce((m, d) => m + d.slots.reduce((n, s) => n + Math.max(0, Math.min(+s.end, +before) - +s.start) / 60_000, 0), 0);

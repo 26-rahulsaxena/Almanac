@@ -1,5 +1,7 @@
 "use client";
 import { motion } from "motion/react";
+import { Fold, TURN } from "./fold";
+import { FLOW, FLOW_SPRING } from "./phone";
 import { useEffect, useState } from "react";
 import { removeAccount, setDefaultCalendar, signOutNow, type AlertStages, type MailState } from "@/app/actions";
 import { GoogleSignIn, startLink } from "./google-sign-in";
@@ -12,12 +14,23 @@ import { AlertStageSettings, forgetDevice, NotifySettings } from "./notify-setti
 import { PlanModeSetting, type PlanMode } from "./suggestions";
 import { LookSettings, ThemeMode } from "./theme-toggle";
 import { HowItWorks } from "./tour";
+import { ImportantPeople } from "./important-people";
 import { MailSetting } from "./mail-finds";
 import { useDialog } from "./use-dialog";
 import { profileLine, type Profile } from "@/lib/profile";
 
-const TABS = ["General", "Alerts", "Planning", "App", "Account"] as const;
-type Tab = (typeof TABS)[number];
+type Tab = "General" | "Alerts" | "Planning" | "App" | "Account";
+// The categories, in order, with what's in each.
+const GROUPS: [Tab, string][] = [
+  ["General", "About you, appearance, how it works, shortcuts"],
+  ["Alerts", "Notifications, reminders and alarms"],
+  ["Planning", "Planning mode, email, important people"],
+  ["Account", "Google accounts, where events go, sign out"],
+  ["App", "Almanac for Android"],
+];
+// What opens when you come back to a category (from allowing Gmail, adding an account, a new app version).
+const START: Partial<Record<Tab, string>> = { Planning: "Read my email", Account: "Google accounts" };
+type Part = { title: string; hint: string; body: React.ReactNode };
 
 const KEYS: [string, string][] = [
   ["N", "New event"],
@@ -30,7 +43,7 @@ const KEYS: [string, string][] = [
   ["\\", "Menu"],
 ];
 
-// Every setting in one place, one section at a time, in a panel that slides in from the right (the menu drawer
+// Every setting in one place: a list of categories, each opening to its parts (a row each, opened in place), in a panel that slides in from the right (the menu drawer
 // slides in from the left). Saved values come from the calendar page so they're still
 // right when the window is opened again.
 export function Settings(props: {
@@ -53,10 +66,157 @@ export function Settings(props: {
   onShareHelp: () => void;
   startTab?: Tab;
 }) {
-  const [tab, setTab] = useState<Tab>(props.startTab ?? "General");
-  const [tour, setTour] = useState(false);
+  const [tab, setTab] = useState<Tab | null>(props.startTab ?? null);
+  // The part you came back to (from allowing Gmail, adding an account, a new app version) starts open.
+  const [open, setOpen] = useState<string | null>((props.startTab && START[props.startTab]) ?? null);
   const ref = useDialog<HTMLElement>(props.onClose);
-  const h3 = "font-mono text-xs uppercase tracking-[0.2em] text-muted";
+  const go = (t: Tab | null) => {
+    setTab(t);
+    setOpen(null);
+  };
+
+  const sections: Record<Tab, Part[]> = {
+    General: [
+      {
+        title: "About you",
+        hint: profileLine(props.profile) || "Not set yet",
+        body: (
+          <div className="flex items-start justify-between gap-3">
+            <p className="min-w-0 text-sm">{profileLine(props.profile) || "Tell Almanac about your work so priorities fit it."}</p>
+            <button type="button" onClick={props.onEditProfile} className="shrink-0 rounded-full border border-line px-3 py-1.5 text-sm hover:border-ink/40">
+              {profileLine(props.profile) ? "Edit" : "Set up"}
+            </button>
+          </div>
+        ),
+      },
+      {
+        title: "Appearance",
+        hint: "Light, dark, or by time of day",
+        body: (
+          <>
+            <ThemeMode />
+            <LookSettings />
+          </>
+        ),
+      },
+      { title: "How Almanac works", hint: "The main ideas on one page", body: <HowItWorks /> },
+      {
+        title: "Keyboard shortcuts",
+        hint: "On a computer",
+        body: (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+            {KEYS.map(([k, what]) => (
+              <div key={k} className="contents">
+                <dt className="font-mono text-xs leading-5 text-muted">{k}</dt>
+                <dd>{what}</dd>
+              </div>
+            ))}
+          </dl>
+        ),
+      },
+    ],
+    Alerts: [
+      { title: "This device", hint: "Notifications on this phone or computer", body: <NotifySettings /> },
+      { title: "Reminders and alarms", hint: "What rings before each event", body: <AlertStageSettings initial={props.stages} onChange={props.onStages} /> },
+    ],
+    Planning: [
+      { title: "Planning mode", hint: "How much Almanac plans for you", body: <PlanModeSetting initial={props.planMode} onChange={props.onPlanMode} /> },
+      {
+        title: "Read my email",
+        hint: props.mail.on ? "On" : "Off",
+        body: <MailSetting gmail={props.mail.gmail} on={props.mail.on} remind={props.mail.remind} onChange={props.onMail} accounts={props.accounts} />,
+      },
+      { title: "Important people", hint: "Their requests rank higher", body: <ImportantPeople gmail={props.mail.gmail} /> },
+    ],
+    App: [
+      {
+        title: "Almanac for Android",
+        hint: isAndroidApp() ? "Updates" : "Download",
+        body: isAndroidApp() ? (
+          <AppUpdate />
+        ) : (
+          <>
+            <p className="text-sm">
+              A real app for your Android phone: reminders arrive even when it&rsquo;s closed, and when an event starts it rings full
+              screen, like an alarm clock. Test version, not on the Play Store.
+            </p>
+            <a href="/download" className="mt-4 inline-block rounded-full bg-ink px-4 py-2 text-sm font-medium text-paper">
+              Download the app
+            </a>
+            <p className="mt-3 text-xs text-muted">Open this on the Android phone itself. On iPhone: open Almanac in Safari, then Share → Add to Home Screen.</p>
+          </>
+        ),
+      },
+    ],
+    Account: [
+      {
+        title: "Signed in as",
+        hint: props.email,
+        body: (
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ink text-sm font-medium uppercase text-paper" aria-hidden>
+              {(props.name || props.email)[0]}
+            </span>
+            <div className="min-w-0">
+              {props.name && <p className="truncate text-sm font-medium">{props.name}</p>}
+              <p className="truncate text-sm text-muted">{props.email}</p>
+            </div>
+          </div>
+        ),
+      },
+      {
+        title: "Google accounts",
+        hint: `${props.accounts.length} connected`,
+        body: (
+          <>
+            <p className="text-sm">Calendars from all of them show together in Almanac, and you can change their events here.</p>
+            <GoogleAccounts accounts={props.accounts} linked={props.linked} />
+            <button type="button" onClick={props.onShareHelp} className="mt-2 text-xs text-muted underline-offset-2 hover:text-ink hover:underline">
+              Can&rsquo;t add one? Share a single calendar instead
+            </button>
+          </>
+        ),
+      },
+      {
+        title: "New events go to",
+        hint: props.calendars.find((c) => c.id === props.defaultCalendar)?.name ?? "Not set",
+        body: (
+          <>
+            <p className="text-sm">Also where Almanac adds to-dos and planned time. You can pick another calendar on each new event.</p>
+            <Select
+              aria-label="New events go to"
+              fit
+              value={props.defaultCalendar ?? ""}
+              placeholder="No calendar you can add to"
+              onChange={(id) => {
+                props.onDefaultCalendar(id);
+                setDefaultCalendar(id).catch(() => {});
+              }}
+              className="mt-3 w-full rounded-xl border border-line bg-paper px-3 py-2 text-left text-sm"
+              options={writableOptions(props.calendars)}
+            />
+          </>
+        ),
+      },
+      {
+        title: "Sign out",
+        hint: "From this device",
+        body: (
+          <>
+            <p className="text-sm">Signing out stops notifications on this device. Signing in with any of your accounts opens this same Almanac.</p>
+            {/* This device stops getting the account's notifications before the session ends; a slow phone or
+                network never holds up signing out for more than 3 seconds. */}
+            <form action={async () => { await Promise.race([forgetDevice(), new Promise((r) => setTimeout(r, 3000))]); await signOutNow(); }} className="mt-4">
+              <button type="submit" className="w-full whitespace-nowrap rounded-full border border-line px-4 py-2 text-sm font-medium hover:border-ink/40">
+                Sign out
+              </button>
+            </form>
+          </>
+        ),
+      },
+    ],
+  };
+  const parts = tab ? sections[tab] : [];
 
   return (
     <>
@@ -72,159 +232,75 @@ export function Settings(props: {
         transition={{ type: "spring", damping: 32, stiffness: 340 }}
         className="fixed inset-y-0 right-0 z-50 flex w-[min(26rem,92vw)] flex-col border-l border-line bg-paper pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] shadow-2xl"
       >
-      <div className="flex items-center justify-between px-5 pb-4 pt-3">
-        <h2 id="settings-title" className="font-serif text-2xl">
-          Settings
+      <div className="flex items-center gap-2 px-5 pb-4 pt-3">
+        {tab && (
+          <button type="button" onClick={() => go(null)} aria-label="Back to all settings" className="-ml-2 grid size-10 shrink-0 place-items-center rounded-full text-muted hover:bg-ink/5 hover:text-ink">
+            <Chevron className="size-4 rotate-180" />
+          </button>
+        )}
+        <h2 id="settings-title" className="min-w-0 flex-1 truncate font-serif text-2xl">
+          {tab ?? "Settings"}
         </h2>
-        <button type="button" onClick={props.onClose} aria-label="Close settings" className="grid size-10 place-items-center rounded-full text-muted hover:bg-ink/5 hover:text-ink">
+        <button type="button" onClick={props.onClose} aria-label="Close settings" className="grid size-10 shrink-0 place-items-center rounded-full text-muted hover:bg-ink/5 hover:text-ink">
           ✕
         </button>
       </div>
-      <div role="tablist" aria-label="Settings sections" className="mx-5 grid grid-cols-5 gap-0.5 rounded-full bg-ink/5 p-1">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            id={`tab-${t}`}
-            aria-selected={tab === t}
-            aria-controls="settings-panel"
-            onClick={() => setTab(t)}
-            className={`min-w-0 rounded-full px-1 py-1.5 text-xs transition sm:text-sm ${tab === t ? "bg-surface font-medium shadow-sm" : "text-muted hover:text-ink"}`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
 
-      <div role="tabpanel" id="settings-panel" aria-labelledby={`tab-${tab}`} className="mt-5 min-h-0 flex-1 overflow-y-auto px-5 pb-8">
-        {tab === "General" && (
-          <>
-            <div className="mb-6">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className={h3}>How Almanac works</h3>
-                  <p className="mt-1 text-sm">The main ideas on one page</p>
-                </div>
-                <button type="button" aria-expanded={tour} onClick={() => setTour(!tour)} className="shrink-0 rounded-full border border-line px-3 py-1.5 text-sm hover:border-ink/40">
-                  {tour ? "Hide" : "Show"}
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-5 pb-8">
+        <motion.div key={tab ?? "all"} custom={tab ? 1 : -1} variants={FLOW} initial="enter" animate="center" transition={FLOW_SPRING}>
+        {!tab ? (
+          // Every category, each a row that opens it.
+          <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+            {GROUPS.map(([t, about]) => (
+              <li key={t}>
+                <button type="button" onClick={() => go(t)} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-ink/5">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium">{t}</span>
+                    <span className="block truncate text-xs text-muted">{about}</span>
+                  </span>
+                  <Chevron className="size-3.5 shrink-0 text-muted" />
                 </button>
-              </div>
-              {tour && (
-                <div className="mt-4 rounded-2xl border border-line bg-surface p-4">
-                  <HowItWorks />
-                </div>
-              )}
-            </div>
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className={h3}>About you</h3>
-                <p className="mt-1 text-sm">{profileLine(props.profile) || "Not set. Tell Almanac about your work so priorities fit it."}</p>
-              </div>
-              <button type="button" onClick={props.onEditProfile} className="shrink-0 rounded-full border border-line px-3 py-1.5 text-sm hover:border-ink/40">
-                {profileLine(props.profile) ? "Edit" : "Set up"}
-              </button>
-            </div>
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className={h3}>Appearance</h3>
-                <p className="mt-1 text-sm">Light, dark, or by time of day</p>
-              </div>
-              <ThemeMode />
-            </div>
-            <LookSettings />
-            <h3 className={`${h3} mt-6`}>Keyboard</h3>
-            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-              {KEYS.map(([k, what]) => (
-                <div key={k} className="contents">
-                  <dt className="font-mono text-xs leading-5 text-muted">{k}</dt>
-                  <dd>{what}</dd>
-                </div>
-              ))}
-            </dl>
-          </>
+              </li>
+            ))}
+          </ul>
+        ) : parts.length === 1 ? (
+          <div className="rounded-2xl border border-line bg-surface p-4">{parts[0].body}</div>
+        ) : (
+          // The category's parts, each a row that opens in place.
+          <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+            {parts.map((p) => {
+              const on = open === p.title;
+              const id = `set-${p.title.replace(/\W+/g, "-")}`;
+              return (
+                <li key={p.title}>
+                  <button type="button" onClick={() => setOpen(on ? null : p.title)} aria-expanded={on} aria-controls={id} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-ink/5">
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium">{p.title}</span>
+                      <span className="block truncate text-xs text-muted">{p.hint}</span>
+                    </span>
+                    <Chevron className={`size-3.5 shrink-0 text-muted ${TURN} ${on ? "rotate-90" : ""}`} />
+                  </button>
+                  <Fold open={on} id={id}>
+                    <div className="px-4 pb-4 pt-1">{p.body}</div>
+                  </Fold>
+                </li>
+              );
+            })}
+          </ul>
         )}
-        {tab === "Alerts" && (
-          <>
-            <h3 className={h3}>This device</h3>
-            <NotifySettings />
-            <AlertStageSettings initial={props.stages} onChange={props.onStages} />
-          </>
-        )}
-        {tab === "Planning" && (
-          <>
-            <h3 className={h3}>Planning mode</h3>
-            <PlanModeSetting initial={props.planMode} onChange={props.onPlanMode} />
-            <h3 className={`${h3} mt-6`}>Read my email</h3>
-            <MailSetting gmail={props.mail.gmail} on={props.mail.on} remind={props.mail.remind} onChange={props.onMail} accounts={props.accounts} />
-          </>
-        )}
-        {tab === "App" && (
-          <>
-            <h3 className={h3}>Almanac for Android</h3>
-            {isAndroidApp() ? (
-              <AppUpdate />
-            ) : (
-              <>
-                <p className="mt-2 text-sm">
-                  A real app for your Android phone: reminders arrive even when it&rsquo;s closed, and when an event starts it rings full
-                  screen, like an alarm clock. Test version, not on the Play Store.
-                </p>
-                <a href="/download" className="mt-4 inline-block rounded-full bg-ink px-4 py-2 text-sm font-medium text-paper">
-                  Download the app
-                </a>
-                <p className="mt-3 text-xs text-muted">
-                  Open this on the Android phone itself. On iPhone: open Almanac in Safari, then Share → Add to Home Screen.
-                </p>
-              </>
-            )}
-          </>
-        )}
-        {tab === "Account" && (
-          <>
-            <h3 className={h3}>Signed in as</h3>
-            <div className="mt-3 flex items-center gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ink text-sm font-medium uppercase text-paper" aria-hidden>
-                {(props.name || props.email)[0]}
-              </span>
-              <div className="min-w-0">
-                {props.name && <p className="truncate text-sm font-medium">{props.name}</p>}
-                <p className="truncate text-sm text-muted">{props.email}</p>
-              </div>
-            </div>
-            <h3 className={`${h3} mt-6`}>Google accounts</h3>
-            <p className="mt-1 text-sm">Calendars from all of them show together in Almanac, and you can change their events here.</p>
-            <GoogleAccounts accounts={props.accounts} linked={props.linked} />
-            <button type="button" onClick={props.onShareHelp} className="mt-2 text-xs text-muted underline-offset-2 hover:text-ink hover:underline">
-              Can&rsquo;t add one? Share a single calendar instead
-            </button>
-            <h3 className={`${h3} mt-6`}>New events go to</h3>
-            <p className="mt-1 text-sm">Also where Almanac adds to-dos and planned time. You can pick another calendar on each new event.</p>
-            <Select
-              aria-label="New events go to"
-              fit
-              value={props.defaultCalendar ?? ""}
-              placeholder="No calendar you can add to"
-              onChange={(id) => {
-                props.onDefaultCalendar(id);
-                setDefaultCalendar(id).catch(() => {});
-              }}
-              className="mt-3 w-full rounded-xl border border-line bg-surface px-3 py-2 text-left text-sm"
-              options={writableOptions(props.calendars)}
-            />
-            <p className="mt-6 text-sm">Signing out stops notifications on this device. Signing in with any of the accounts above opens this same Almanac.</p>
-            {/* This device stops getting the account's notifications before the session ends; a slow phone or
-                network never holds up signing out for more than 3 seconds. */}
-            <form action={async () => { await Promise.race([forgetDevice(), new Promise((r) => setTimeout(r, 3000))]); await signOutNow(); }} className="mt-4">
-              <button type="submit" className="w-full whitespace-nowrap rounded-full border border-line px-4 py-2 text-sm font-medium hover:border-ink/40">
-                Sign out
-              </button>
-            </form>
-          </>
-        )}
+        </motion.div>
       </div>
       </motion.aside>
     </>
+  );
+}
+
+// A row's "›".
+function Chevron({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 12 12" className={className}>
+      <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 

@@ -372,3 +372,16 @@ alter table google_accounts add column if not exists tasks_synced_at timestamptz
 
 -- Your own order in Priorities (dragged cards), as Priority keys; '{}' = by date. src/lib/priority.ts withOrder.
 alter table users add column if not exists priority_order text[] not null default '{}';
+-- Important people (Settings → Planning): a role (HOD, Dean, a client…) marks someone important; their email
+-- requests and meetings with them rank one level higher. todos.sender_email: who asked, for an email to-do.
+alter table people add column if not exists role text;
+alter table todos add column if not exists sender_email text;
+
+-- What the AI read a calendar title as, for titles the rules' words can't tell (any language); asked once per title.
+create table if not exists title_kinds (
+  user_id uuid not null references users(id) on delete cascade,
+  title_key text not null,
+  kind text not null check (kind in ('deadline', 'work', 'personal', 'leisure', 'other')),
+  primary key (user_id, title_key)
+);
+alter table title_kinds enable row level security;
