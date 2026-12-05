@@ -35,7 +35,7 @@ export type Priority = {
   rank?: number; // where you dragged it (users.priority_order); none: by date
   vip?: string; // from, or with, someone you marked important: their role ("HOD")
   person?: { email: string; name: string }; // and who they are, for the filter
-  group?: Who; // an email to-do from a student, faculty or industry
+  group?: Who; // an email to-do's sender group ("Clients", "Students"), named by the email AI
   steps?: CheckItem[]; // an email to-do alike requests joined: each one's step
 };
 

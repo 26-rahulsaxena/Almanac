@@ -210,3 +210,6 @@ export function recipients(to: string, cc: string) {
 // A reply came: a later message in the conversation from someone other than you.
 export const answered = (thread: { from: string; at: number }[], sentAt: number, own: string) =>
   thread.some((m) => m.at > sentAt && senderEmail(m.from) !== own.toLowerCase());
+// You replied: a later message in the conversation from you (for emails waiting for your reply).
+export const youReplied = (thread: { from: string; at: number }[], gotAt: number, own: string) =>
+  thread.some((m) => m.at > gotAt && senderEmail(m.from) === own.toLowerCase());

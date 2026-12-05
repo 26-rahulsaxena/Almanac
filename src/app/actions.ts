@@ -8,6 +8,7 @@ import { doneKeys } from "@/lib/planner";
 import { cleanProfile, EMPTY_PROFILE } from "@/lib/profile";
 import { SNOOZE_CHOICES } from "@/lib/reminders";
 import { cleanRemind, type TaskRemind } from "@/lib/task-remind";
+import { cleanTiles } from "@/lib/tiles";
 
 export async function signInWithGoogle() {
   await signIn("google", { redirectTo: "/" });
@@ -104,6 +105,15 @@ export async function setPlanMode(mode: unknown) {
   await sql`update users set plan_mode = ${mode} where id = ${session.user.id}`;
   // Switching to Automatic hands over what was waiting: the next run carries it out, so drop the old suggestions.
   if (mode === "auto") await sql`delete from plan_suggestions where user_id = ${session.user.id} and kind <> 'event'`; // morning fixes still wait for you
+}
+
+// Settings → General → Home screen: which tiles Home shows.
+export async function setHomeTiles(tiles: unknown) {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Not signed in");
+  const t = cleanTiles(tiles);
+  if (!t) throw new Error("Invalid tiles");
+  await sql`update users set home_tiles = ${t} where id = ${session.user.id}`;
 }
 
 export type AlertStages = { remind: boolean; snooze: number; alarm: boolean; quiet: boolean };

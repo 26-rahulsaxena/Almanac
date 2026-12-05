@@ -9,6 +9,8 @@ import type { Account, LinkResult } from "@/lib/accounts";
 import type { Cal } from "@/lib/calendar";
 import { writableOptions } from "./event-panel";
 import { Select } from "./select";
+import { HomeTileSettings } from "./today-tiles";
+import { TILES, type TileKey } from "@/lib/tiles";
 import { appBuild, isAndroidApp, LATEST_BUILD } from "@/lib/android-app";
 import { AlertStageSettings, forgetDevice, NotifySettings } from "./notify-settings";
 import { PlanModeSetting, type PlanMode } from "./suggestions";
@@ -54,6 +56,8 @@ export function Settings(props: {
   onStages: (s: AlertStages) => void;
   planMode: PlanMode;
   onPlanMode: (m: PlanMode) => void;
+  tiles: TileKey[];
+  onTiles: (t: TileKey[]) => void;
   mail: MailState;
   onMail: (m: Partial<MailState>) => void;
   profile: Profile | null;
@@ -99,6 +103,7 @@ export function Settings(props: {
           </>
         ),
       },
+      { title: "Home screen", hint: `${props.tiles.length} of ${TILES.length} tiles at the top of Home`, body: <HomeTileSettings tiles={props.tiles} onChange={props.onTiles} /> },
       { title: "How Almanac works", hint: "The main ideas on one page", body: <HowItWorks /> },
       {
         title: "Keyboard shortcuts",

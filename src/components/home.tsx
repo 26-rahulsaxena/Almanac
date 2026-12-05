@@ -1,9 +1,11 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Box } from "./fold";
 import { TodayCard, WhatNowBody } from "./coach";
 import { HomeScene } from "./home-scene";
 import { TodayTiles, type Counts, type TileTarget } from "./today-tiles";
+import type { TileKey } from "@/lib/tiles";
 
 // The same shape as lib/home.ts sends.
 type Item = {
@@ -56,6 +58,8 @@ export function Home({
   greeting,
   onCalendarChange,
   onOpen,
+  tiles,
+  onTiles,
   children,
 }: {
   version: number;
@@ -63,6 +67,8 @@ export function Home({
   greeting: ReactNode;
   onCalendarChange: () => void;
   onOpen: (t: TileTarget) => void;
+  tiles: TileKey[];
+  onTiles: (t: TileKey[]) => void; // dragged into a new order
   children?: ReactNode;
 }) {
   const [nowPick, setNowPick] = useState<string | null>(null); // What now?'s pick, left out of the plan under it
@@ -70,16 +76,19 @@ export function Home({
   const [listed, setListed] = useState<string[]>([]);
   // The tiles' numbers, read again when the calendar or to-dos change and every 5 minutes.
   const [day, setDay] = useState<Counts | null>(null);
+  const shownKey = [...tiles].sort().join(","); // a new order needs no new numbers
+  const asked = useRef("");
   useEffect(() => {
+    asked.current = shownKey; // a tile switched on reads again: an answer for the tiles before mustn't land after it
     const load = () =>
-      fetch("/api/today")
+      fetch(`/api/today?tiles=${shownKey}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d) => d && setDay(d))
+        .then((d) => d && asked.current === shownKey && setDay(d))
         .catch(() => {});
     load();
     const id = setInterval(load, 5 * 60_000);
     return () => clearInterval(id);
-  }, [version]);
+  }, [version, shownKey]);
 
   return (
     // 5.25rem: the header and the space above Home (81 px), so the page itself never scrolls; each column does.
@@ -95,7 +104,7 @@ export function Home({
             <TodayCard version={version} onCalendarChange={onCalendarChange} waiting inDialog skip={nowPick} skipTodos={listed} />
           </div>
         </section>
-        <TodayTiles c={day} onOpen={onOpen} />
+        <TodayTiles c={day} shown={tiles} onOpen={onOpen} onArrange={onTiles} />
         <ActionList version={version} onCalendarChange={onCalendarChange} onListed={setListed} />
         {!wide && children}
       </div>
@@ -204,9 +213,13 @@ function ActionList({ version, onCalendarChange, onListed }: { version: number; 
     }
   };
 
-  if (!list) return error ? <p className="text-sm text-accent">{error}</p> : <p className="text-sm text-muted">Putting your list together…</p>;
+  const count = list ? GROUPS.reduce((n, [g]) => n + list[g].length, 0) : undefined;
   return (
-    <section id="things-to-do" aria-label="Things to do" className="scroll-mt-24 space-y-5">
+    <Box id="things-to-do" title="Things to do" count={count}>
+      {!list ? (
+        <p className={`px-1 text-sm ${error ? "text-accent" : "text-muted"}`}>{error ?? "Putting your list together…"}</p>
+      ) : (
+      <div className="space-y-5">
       {error && (
         <p role="alert" className="rounded-xl bg-accent/10 px-3 py-2 text-xs text-accent">
           {error}
@@ -339,6 +352,8 @@ function ActionList({ version, onCalendarChange, onListed }: { version: number; 
           </div>
         ),
       )}
-    </section>
+      </div>
+      )}
+    </Box>
   );
 }

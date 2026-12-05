@@ -421,11 +421,15 @@ create table if not exists mail_waiting (
   unique (user_id, message_id)
 );
 alter table mail_waiting enable row level security;
+-- owed: an email to you that asks something, waiting for your reply (to_name / to_email are then its sender, sent_at
+-- when it came). Shown, not pushed.
+alter table mail_waiting add column if not exists owed boolean not null default false;
 alter table users add column if not exists sent_checked_at timestamptz;
 -- Quiet during class: nudges (check-ins, lists, email finds, follow-ups) wait while a busy event is on, and go out
 -- when it ends. busy_until: the end of the event on now, kept by the minute job; held_pushes: what's waiting.
 alter table users add column if not exists quiet_in_events boolean not null default true;
 alter table users add column if not exists busy_until timestamptz;
+alter table users add column if not exists home_tiles text[]; -- Home's tiles, Settings → General → Home screen; null = tiles.ts DEFAULT_TILES
 create table if not exists held_pushes (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references users(id) on delete cascade,

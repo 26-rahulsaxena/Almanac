@@ -1,7 +1,7 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { doneEventKeys, setActiveAccounts, setCalendarColor, setHiddenCalendars, setRemovedCalendars, type AlertStages, type MailState } from "@/app/actions";
+import { doneEventKeys, setActiveAccounts, setHomeTiles, setCalendarColor, setHiddenCalendars, setRemovedCalendars, type AlertStages, type MailState } from "@/app/actions";
 import { appHasWidget, saveAgenda } from "@/lib/android-app";
 import { GoogleSignIn } from "./google-sign-in";
 import type { Cal, Ev } from "@/lib/calendar";
@@ -26,6 +26,7 @@ import { PrioritiesPanel, type PriorityAction } from "./priorities-panel";
 import { AddCalendarHelp } from "./add-calendar";
 import { MailFinds, SkippedFinds, WaitingReplies } from "./mail-finds";
 import { type TileTarget } from "./today-tiles";
+import type { TileKey } from "@/lib/tiles";
 import { Home } from "./home";
 import { Modal, Review } from "./coach";
 import { BottomBar, DateButton, FLOW, FLOW_SPRING, LiquidBlob, MonthPanel, TAB_TITLE, tabDirection, WeekStrip, type Tab } from "./phone";
@@ -128,6 +129,7 @@ export function CalendarApp({
   removed: initialRemoved,
   stages,
   planMode,
+  tiles,
   mail,
   profile,
 }: {
@@ -141,6 +143,7 @@ export function CalendarApp({
   removed: string[];
   stages: AlertStages;
   planMode: PlanMode;
+  tiles: TileKey[]; // Home's tiles, Settings → General → Home screen
   mail: MailState; // "Read my email": Gmail allowed, switched on, how email to-dos remind you
   profile: Profile | null; // null: not asked yet, so the welcome pop-up shows
 }) {
@@ -261,6 +264,13 @@ export function CalendarApp({
   // The latest saved settings, so the Settings window shows them when it's opened again.
   const [stagesNow, setStagesNow] = useState(stages);
   const [planModeNow, setPlanModeNow] = useState(planMode);
+  const [tilesNow, setTilesNow] = useState(tiles);
+  // Home's tiles dragged into a new order: shown at once, saved behind (put back if that fails).
+  function arrangeTiles(t: TileKey[]) {
+    const before = tilesNow;
+    setTilesNow(t);
+    setHomeTiles(t).catch(() => setTilesNow(before));
+  }
   const [defaultCal, setDefaultCal] = useState(defaultCalendar);
   const [mailNow, setMailNow] = useState(mail);
   const [profileNow, setProfileNow] = useState(profile);
@@ -439,7 +449,7 @@ export function CalendarApp({
     if (t === "calendar") goToday();
     if (matchMedia(WIDE).matches) {
       if (t === "todo") setTodos(true);
-      else setSection(t);
+      else setSection(t === "priorities" ? "home" : t); // Priorities sits beside Home there
       return;
     }
     setTabDir(tabDirection(tab, t));
@@ -1251,7 +1261,7 @@ export function CalendarApp({
         {/* Wide screens: the section picked in the header, under it, filling the screen's height (6.25rem = header
             + padding): Home, Email, or the calendar (the whole width; Priorities and suggestions are on Home). */}
         {wide && section === "home" && !searching ? (
-          <Home version={gen} wide greeting={hello} onCalendarChange={() => setGen((g) => g + 1)} onOpen={openFromToday}>
+          <Home version={gen} wide greeting={hello} onCalendarChange={() => setGen((g) => g + 1)} onOpen={openFromToday} tiles={tilesNow} onTiles={arrangeTiles}>
             {priorityDetails}
           </Home>
         ) : wide && section === "mail" && !searching ? (
@@ -1359,7 +1369,7 @@ export function CalendarApp({
             // Phones: the page picked in the bottom bar, in place of the calendar, flowing in from that tab's side.
             <motion.div key={tab} className="mt-1" custom={tabDir} variants={FLOW} initial="enter" animate="center" transition={FLOW_SPRING}>
               {tab === "today" ? (
-                <Home version={gen} wide={false} greeting={hello} onCalendarChange={() => setGen((g) => g + 1)} onOpen={openFromToday} />
+                <Home version={gen} wide={false} greeting={hello} onCalendarChange={() => setGen((g) => g + 1)} onOpen={openFromToday} tiles={tilesNow} onTiles={arrangeTiles} />
               ) : tab === "priorities" ? (
                 priorityDetails
               ) : tab === "mail" ? (
@@ -1549,6 +1559,8 @@ export function CalendarApp({
             stages={stagesNow}
             onStages={setStagesNow}
             planMode={planModeNow}
+            tiles={tilesNow}
+            onTiles={setTilesNow}
             mail={mailNow}
             onMail={(m) => setMailNow({ ...mailNow, ...m })}
             onPlanMode={(m) => {
