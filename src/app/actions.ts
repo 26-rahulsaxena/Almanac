@@ -106,15 +106,15 @@ export async function setPlanMode(mode: unknown) {
   if (mode === "auto") await sql`delete from plan_suggestions where user_id = ${session.user.id} and kind <> 'event'`; // morning fixes still wait for you
 }
 
-export type AlertStages = { remind: boolean; snooze: number; alarm: boolean };
+export type AlertStages = { remind: boolean; snooze: number; alarm: boolean; quiet: boolean };
 
 export async function setAlertStages(s: unknown) {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not signed in");
   const v = s as AlertStages;
-  if (typeof v?.remind !== "boolean" || typeof v.alarm !== "boolean" || !SNOOZE_CHOICES.includes(v.snooze)) throw new Error("Invalid settings");
+  if (typeof v?.remind !== "boolean" || typeof v.alarm !== "boolean" || typeof v.quiet !== "boolean" || !SNOOZE_CHOICES.includes(v.snooze)) throw new Error("Invalid settings");
   await sql`
-    update users set remind_popup = ${v.remind}, snooze_minutes = ${v.snooze}, alarm_at_start = ${v.alarm}
+    update users set remind_popup = ${v.remind}, snooze_minutes = ${v.snooze}, alarm_at_start = ${v.alarm}, quiet_in_events = ${v.quiet}
     where id = ${session.user.id}`;
 }
 

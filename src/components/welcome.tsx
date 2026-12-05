@@ -106,7 +106,7 @@ export function Welcome({ initial, first, onDone }: { initial: Profile; first: b
           <label className="block">
             <span className="font-serif text-xl">What&rsquo;s your title?</span>
             <span className="ml-2 text-sm text-muted">optional</span>
-            <input autoFocus value={p.title} maxLength={80} onChange={(e) => setP({ ...p, title: e.target.value })} onKeyDown={(e) => e.key === "Enter" && next()} placeholder="Assistant Professor, Marketing" className={input} />
+            <input autoFocus value={p.title} maxLength={80} onChange={(e) => setP({ ...p, title: e.target.value })} onKeyDown={(e) => e.key === "Enter" && next()} placeholder="Team lead, Marketing" className={input} />
           </label>
         )}
         {at === "focus" && (

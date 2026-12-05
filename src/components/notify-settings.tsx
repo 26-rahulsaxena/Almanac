@@ -306,6 +306,13 @@ export function AlertStageSettings({ initial, onChange }: { initial: AlertStages
           <span className="block text-xs text-muted">Full screen with an alarm, until you answer it. Not for all-day events.</span>
         </span>
       </label>
+      <label className="flex items-start gap-2 border-t border-line pt-2.5">
+        <input type="checkbox" className="mt-1 accent-[var(--accent)]" checked={s.quiet} onChange={(e) => change({ ...s, quiet: e.target.checked })} />
+        <span>
+          <b className="font-medium">Quiet while I&apos;m busy</b>
+          <span className="block text-xs text-muted">During a busy event (a class, meeting or appointment), check-ins and summaries wait until it ends. The reminders above still ring.</span>
+        </span>
+      </label>
       {error && <p className="text-xs text-accent">Couldn&apos;t save. Try again.</p>}
     </fieldset>
   );

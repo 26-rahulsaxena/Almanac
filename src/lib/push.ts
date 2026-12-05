@@ -33,9 +33,31 @@ export const appOrigin = () =>
   process.env.APP_ORIGIN ??
   (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
 
+const QUIET_KINDS: PushPayload["kind"][] = ["checkin", "digest", "review"];
+
+// What waited during an event, sent once it's over (or quiet was switched off). Returns how many were sent.
+export async function sendHeld() {
+  const due = await sql<{ user_id: string; payload: PushPayload }[]>`
+    delete from held_pushes h using users u
+    where u.id = h.user_id and (not u.quiet_in_events or u.busy_until is null or u.busy_until <= now())
+    returning h.user_id, h.payload`;
+  for (const h of due) await sendPush(h.user_id, h.payload).catch((err) => console.error("Held push failed:", err));
+  return due.length;
+}
+
 // Sends to every device the user switched notifications on for. Returns how many devices it reached.
 // only: limit it to some devices (e.g. the one being tested in Settings).
 export async function sendPush(userId: string, payload: PushPayload, only?: (endpoint: string) => boolean) {
+  // Quiet while busy: while a busy event is on (users.busy_until, set by the minute job), check-ins and summaries
+  // wait in held_pushes until it ends (sendHeld); event reminders and alarms still ring. A newer one of the same title replaces the held one.
+  if (!only && payload.kind && QUIET_KINDS.includes(payload.kind)) {
+    const [quiet] = await sql`select 1 from users where id = ${userId} and quiet_in_events and busy_until > now()`;
+    if (quiet) {
+      await sql`delete from held_pushes where user_id = ${userId} and payload->>'title' = ${payload.title}`;
+      await sql`insert into held_pushes (user_id, payload) values (${userId}, ${sql.json(payload)})`;
+      return 0;
+    }
+  }
   const all = await sql<{ endpoint: string; p256dh: string; auth: string }[]>`
     select endpoint, p256dh, auth from push_subscriptions where user_id = ${userId} and origin = ${appOrigin()}`;
   const subs = only ? all.filter((s) => only(s.endpoint)) : all;

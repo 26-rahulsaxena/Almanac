@@ -24,7 +24,7 @@ import type { AwayKind } from "@/lib/away";
 import { EMPTY_PROFILE, type Profile } from "@/lib/profile";
 import { PrioritiesPanel, type PriorityAction } from "./priorities-panel";
 import { AddCalendarHelp } from "./add-calendar";
-import { MailFinds, SkippedFinds } from "./mail-finds";
+import { MailFinds, SkippedFinds, WaitingReplies } from "./mail-finds";
 import { type TileTarget } from "./today-tiles";
 import { Home } from "./home";
 import { Modal, Review } from "./coach";
@@ -429,6 +429,7 @@ export function CalendarApp({
       ) : (
         <MailFinds version={gen} onCalendarChange={() => setGen((g) => g + 1)} onCount={setMailCount} />
       )}
+      <WaitingReplies version={gen} />
       <SkippedFinds version={gen} waiting={mailCount} onChange={() => setGen((g) => g + 1)} />
     </>
   );
@@ -640,9 +641,10 @@ export function CalendarApp({
     // Shown at once; the server's list (re-read from Google) replaces it when it answers, or the old one comes back.
     const key = `${p.calendarId}:${p.eventId}`;
     const before = priorities;
-    const status = a.action === "severity" || a.action === "deadline" ? null : a.action;
+    const status = a.action === "severity" || a.action === "deadline" || a.action === "step" ? null : a.action;
     setPriorities((list) => {
       if (!list) return list;
+      if (a.action === "step") return list.map((x) => (x.key === key && x.steps ? { ...x, steps: x.steps.map((s, i) => (i === a.step ? { ...s, done: a.done } : s)) } : x));
       if (a.action === "deadline") return a.deadline === false ? list.filter((x) => x.key !== key) : list;
       const name = titleKey(list.find((x) => x.key === key)?.title ?? "");
       return list.map((x) =>

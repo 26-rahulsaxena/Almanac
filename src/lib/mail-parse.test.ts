@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linksOf, parseFinds, senderEmail, senderName, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
+import { batchTitle, joinStep, linksOf, parseFinds, senderEmail, senderName, senders, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
 
 const TZ = "Asia/Kolkata";
 const now = new Date("2026-11-12T11:20:00+05:30"); // Thursday
@@ -41,7 +41,7 @@ describe("checking the AI's answer", () => {
   const ok = { mail: 1, kind: "call", title: "Call with Priya", date: "2026-11-13", time: "16:00", part: "any", minutes: 30, summary: "Wants a call", quote: "call tomorrow at 4" };
   it("keeps a well-formed find", () => {
     expect(parseFinds({ finds: [ok] }, 1, now, TZ)).toEqual([
-      { mail: 0, kind: "call", title: "Call with Priya", summary: "Wants a call", quote: "call tomorrow at 4", day: "2026-11-13", time: "16:00", part: "any", minutes: 30, noDue: false },
+      { mail: 0, kind: "call", title: "Call with Priya", summary: "Wants a call", quote: "call tomorrow at 4", day: "2026-11-13", time: "16:00", part: "any", minutes: 30, noDue: false, who: null, batch: null },
     ]);
   });
   it("a missing summary is just empty", () => expect(parseFinds({ finds: [{ ...ok, summary: 7 }] }, 1, now, TZ)[0].summary).toBe(""));
@@ -59,10 +59,16 @@ describe("checking the AI's answer", () => {
     expect(f).toMatchObject({ kind: "request", day: "2026-11-13", time: null, noDue: true, minutes: 30 });
     expect(parseFinds({ finds: [{ ...ok, date: null }] }, 1, now, TZ)).toEqual([]); // only a request may have no date
   });
+  it("the sender's group (any name, tidied) and a batch name are kept; a batch only on work to do", () => {
+    const req = { ...ok, kind: "request", who: "Students", batch: "Verify documents" };
+    expect(parseFinds({ finds: [req] }, 1, now, TZ)[0]).toMatchObject({ who: "Students", batch: "Verify documents" });
+    expect(parseFinds({ finds: [{ ...req, who: "other", batch: "null" }] }, 1, now, TZ)[0]).toMatchObject({ who: null, batch: null });
+    expect(parseFinds({ finds: [{ ...ok, who: "clients!", batch: "Calls" }] }, 1, now, TZ)[0]).toMatchObject({ who: "Clients", batch: null });
+  });
 });
 
 describe("when it goes on the calendar", () => {
-  const f: Find = { mail: 0, kind: "call", title: "Call", summary: "", quote: "", day: "2026-11-13", time: "16:00", part: "any", minutes: 30, noDue: false };
+  const f: Find = { mail: 0, kind: "call", title: "Call", summary: "", quote: "", day: "2026-11-13", time: "16:00", part: "any", minutes: 30, noDue: false, who: null, batch: null };
   const none = () => null;
   it("an exact time", () => {
     expect(whenOf(f, now, TZ, none)).toEqual({ start: new Date("2026-11-13T16:00:00+05:30"), end: new Date("2026-11-13T16:30:00+05:30") });
@@ -87,5 +93,20 @@ describe("when it goes on the calendar", () => {
       start: new Date("2026-11-13T17:00:00+05:30"),
       end: new Date("2026-11-13T17:15:00+05:30"),
     });
+  });
+});
+
+describe("alike requests on one to-do", () => {
+  const first = { title: "Verify Anil's documents", sender: "Anil", mail_link: "https://mail/1", checklist: [] };
+  it("the first to-do becomes step one, the new one step two", () => {
+    const items = joinStep(first, { text: "Verify Priya's documents", from: "Priya", link: "https://mail/2", done: false });
+    expect(items.map((i) => i.text)).toEqual(["Verify Anil's documents", "Verify Priya's documents"]);
+    expect(batchTitle("Verify student documents", items)).toBe("Verify student documents (2)");
+    expect(senders(items)).toBe("Anil, Priya");
+  });
+  it("counts the steps still open, and names at most two senders", () => {
+    const items = [1, 2, 3].map((n) => ({ text: `Step ${n}`, from: `P${n}`, link: null, done: n === 1 }));
+    expect(batchTitle("Sign forms", items)).toBe("Sign forms (2)");
+    expect(senders(joinStep({ ...first, checklist: items }, { text: "x", from: "P4", link: null, done: false }))).toBe("P1, P2 +2");
   });
 });

@@ -22,7 +22,7 @@ const HOURS = Array.from({ length: 25 }, (_, h) => h); // 0 (12 am) … 24 (midn
 // sender_email: their address (null on finds from before it was kept; Add reads it from the email then).
 // no_due: a request that gave no deadline; Almanac set the next day. role: the sender is someone you marked important.
 // subject and links: the email's own (empty on finds from before they were kept).
-type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject?: string; links?: string[]; role?: string | null; inbox?: string };
+type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject?: string; links?: string[]; role?: string | null; inbox?: string; sender_group?: string | null; batch?: string | null };
 
 const noChanges = () => () => {};
 const onComputer = () => matchMedia("(pointer: fine)").matches;
@@ -103,6 +103,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
   const now = new Date();
   const filters = useFilters(list, [
     { key: "who", label: "People", of: (f) => (f.role ? `${f.sender} · ${f.role}` : undefined) },
+    { key: "group", label: "Who", of: (f) => f.sender_group ?? undefined },
     { key: "when", label: "When", of: (f) => whenOf(f.start_at, now), order: WHEN },
     { key: "kind", label: "Type", of: (f) => KIND_LABEL[f.kind], order: Object.values(KIND_LABEL) },
     {
@@ -160,6 +161,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                   <p className="break-words font-medium text-ink">
                     {f.sender}
                     {f.role && <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium">{f.role}</span>}
+                    {f.sender_group && <span className="ml-1.5 rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">{f.sender_group}</span>}
                   </p>
                   {f.sender_email && f.sender.toLowerCase() !== f.sender_email && (
                     <a href={replyLink(f, f.sender_email, computer)} target={computer ? "_blank" : undefined} rel="noopener noreferrer" className="block break-all text-muted hover:text-ink hover:underline">
@@ -169,6 +171,11 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                 </div>
               </div>
               {f.summary && <p className="mt-2 break-words leading-snug">{f.summary}</p>}
+              {f.batch && (
+                <p className="mt-1 text-xs text-muted">
+                  Alike requests go on one to-do: <span className="font-medium text-ink">{f.batch}</span>, a step each.
+                </p>
+              )}
               {/* The email itself, highlighted: its subject and the words that asked. */}
               {(f.subject || f.quote) && (
                 <div className="mt-2 rounded-xl border-l-[3px] border-accent bg-accent/10 px-3 py-2 text-xs">
@@ -304,6 +311,70 @@ export function SkippedFinds({ version, waiting, onChange }: { version: number; 
         ))}
       </ul>
     </details>
+  );
+}
+
+// "Waiting for a reply": emails you sent that asked something and have had no answer for 3 days (checked every few
+// hours, lib/follow-up.ts). Follow up opens the conversation in Gmail to write again; No need takes it off the list.
+type Waiting = { id: string; thread_id: string; account_email: string; to_name: string; to_email: string; subject: string; sent_at: string; days: number };
+export function WaitingReplies({ version }: { version: number }) {
+  const [list, setList] = useState<Waiting[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/mail?waiting=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((l: Waiting[] | null) => l && setList(l))
+      .catch(() => {});
+  }, [version]);
+
+  async function drop(id: string) {
+    setBusy(id);
+    try {
+      const r = await fetch("/api/mail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action: "unwait" }) });
+      if (r.ok) setList(await r.json());
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!list?.length) return null;
+  return (
+    <section aria-labelledby="waiting-title" className="rounded-2xl border border-line bg-surface p-4">
+      <h2 id="waiting-title" className="font-serif text-xl">
+        Waiting for a reply
+      </h2>
+      <p className="mt-0.5 text-xs text-muted">Emails you sent that asked something, with no answer yet.</p>
+      <ul className="mt-3 space-y-3">
+        <AnimatePresence initial={false}>
+          {list.map((w) => (
+            <motion.li key={w.id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+              <div className="flex flex-wrap items-start gap-x-3 gap-y-2 text-sm">
+                <div className="min-w-0 flex-1">
+                  <p className="break-words font-medium leading-snug">{w.subject || "(no subject)"}</p>
+                  <p className="mt-0.5 break-words text-xs text-muted">
+                    To {w.to_name || w.to_email} · sent <span className="font-semibold text-ink">{w.days} days ago</span>
+                  </p>
+                </div>
+                <div className="flex shrink-0 gap-1.5">
+                  <a
+                    href={`https://mail.google.com/mail/u/${encodeURIComponent(w.account_email)}/#sent/${w.thread_id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-full bg-ink px-3 py-1 text-xs font-medium text-paper hover:opacity-90"
+                  >
+                    Follow up
+                  </a>
+                  <button type="button" disabled={!!busy} onClick={() => drop(w.id)} className="rounded-full border border-line px-3 py-1 text-xs hover:border-ink/40 disabled:opacity-50">
+                    {busy === w.id ? "…" : "No need"}
+                  </button>
+                </div>
+              </div>
+            </motion.li>
+          ))}
+        </AnimatePresence>
+      </ul>
+    </section>
   );
 }
 

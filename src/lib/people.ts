@@ -1,4 +1,4 @@
-// Important people: someone you mark (your HOD, the Dean, a client) gets a role, and their email requests and
+// Important people: someone you mark (your boss, a client, your HOD) gets a role, and their email requests and
 // meetings with them rank one level higher in Priorities and come first in Email. Kept in the `people` table
 // (role set = important). Scan my email (people-scan.ts) reads only Gmail's headers (From, To, Cc, never the email text) of recent
 // mail to suggest who to mark: no AI.
@@ -31,6 +31,9 @@ const GUESS: [RegExp, string][] = [
   [/\bdirector\b/i, "Director"],
   [/\bregistrar\b/i, "Registrar"],
   [/\bmanager\b/i, "Manager"],
+  [/\bceo\b|chief executive/i, "CEO"],
+  [/\bfounder\b/i, "Founder"],
+  [/\bteam lead\b/i, "Team lead"],
 ];
 export const guessRole = (name: string, email: string) => GUESS.find(([re]) => re.test(name) || re.test(email.split("@")[0].replace(/[._-]+/g, " ")))?.[1] ?? null;
 

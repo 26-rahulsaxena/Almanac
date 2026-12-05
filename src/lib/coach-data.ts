@@ -4,7 +4,7 @@
 import { askJson, hasAi } from "./ai";
 import { savedRatings } from "./ai-priority";
 import { listCalendars } from "./calendar";
-import { dayPlan, fitPrep, prepStates, weekReview, whatNow, workList, type WeekReview } from "./coach";
+import { dayPlan, fitPrep, prepStates, weekReview, whatNow, workList, workload, type WeekReview } from "./coach";
 import { sql } from "./db";
 import { ymdIn } from "./plan";
 import { bookBlock, doneKeys, listTodos, upcoming, type User } from "./planner";
@@ -46,6 +46,7 @@ export async function coachToday(u: User, now = new Date()) {
     now: whatNow(events, work, now, u.timezone),
     today: dayPlan(events, work, now, u.timezone),
     risks: prepStates(events, priorities, prepped, now, u.timezone).filter((s) => s.level !== "ok"),
+    load: workload(events, todos, priorities, prepped, now, u.timezone, NEAR_DAYS),
   };
 }
 

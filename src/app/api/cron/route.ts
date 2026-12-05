@@ -3,11 +3,13 @@ import { listCalendars, listEvents, type Ev } from "@/lib/calendar";
 import { ReauthError } from "@/lib/google";
 import { scanAll } from "@/lib/mail";
 import { doneKeys, morningCheck, replan } from "@/lib/planner";
-import { dayPlanText, riskText } from "@/lib/coach";
+import { dayPlanText, riskText, workloadText } from "@/lib/coach";
 import { coachToday, coachWeek } from "@/lib/coach-data";
-import { checkinText, TODO } from "@/lib/priorities";
+import { checkinText, loadPriorities, TODO } from "@/lib/priorities";
+import { doNowText, splitNow } from "@/lib/priority";
+import { followUps } from "@/lib/follow-up";
 import latest from "@/lib/android-build.json";
-import { appOrigin, FCM_PREFIX, sendPush } from "@/lib/push";
+import { appOrigin, FCM_PREFIX, sendHeld, sendPush } from "@/lib/push";
 import { dueReminders, LOOKAHEAD_MS } from "@/lib/reminders";
 
 const DIGEST_HOUR = 8;
@@ -73,6 +75,7 @@ export async function GET(req: Request) {
   // A start alarm rings as an alarm again, also when it comes back from Snooze.
   for (const d of snoozed) await sendPush(d.user_id, { id: d.id, title: d.title, body: d.body, snooze: d.snooze_minutes, alarm: d.alarm });
 
+  const held = await sendHeld().catch((err) => (console.error("Held notifications failed:", err), 0));
   const checkins = await sendCheckins();
   const emailTasks = await emailTaskReminders().catch((err) => (console.error("Email to-do reminders failed:", err), 0));
   let digests = 0;
@@ -87,10 +90,11 @@ export async function GET(req: Request) {
   const planned = await autoPlanUsers();
   const updates = await announceAppUpdate();
   const mail = await scanAll(now).catch((err) => (console.error("Reading mail failed:", err), 0));
+  const followed = await followUps().catch((err) => (console.error("Follow-ups failed:", err), 0));
 
   await sql`delete from reminder_deliveries where fire_at < now() - interval '2 days'`;
   await sql`delete from deadline_states where due_at < now() - interval '7 days'`;
-  return Response.json({ users: users.length, sent, snoozed: snoozed.length, checkins, emailTasks, digests, planned, updates, mail });
+  return Response.json({ users: users.length, sent, snoozed: snoozed.length, checkins, emailTasks, digests, planned, updates, mail, followed, held });
 }
 
 // Google no longer accepts the saved sign-in (in Google's testing mode it expires every 7 days), so the calendar
@@ -237,9 +241,20 @@ async function morningDigest(userId: string, timeZone: string, hidden: string[],
       and (last_digest_on is null or last_digest_on < (now() at time zone ${timeZone})::date)
     returning id`;
   if (claim) {
-    const { today, risks } = await coachToday(u, now);
+    const { today, risks, load } = await coachToday(u, now);
     if (today.count || today.blocks.length) {
       await sendPush(userId, { kind: "digest", ...dayPlanText(today, timeZone) });
+      sent++;
+    }
+    // Priorities' Do now list, as the app shows it (the whole 30 days, since Critical/High a week out count).
+    const [doNow] = splitNow((await loadPriorities(userId, timeZone, hidden, now, false)).filter((p) => p.status !== "done"), now);
+    if (doNow.length) {
+      await sendPush(userId, { kind: "digest", ...doNowText(doNow) });
+      sent++;
+    }
+    // More work due in the next days than free time to do it.
+    if (load) {
+      await sendPush(userId, { kind: "digest", ...workloadText(load) });
       sent++;
     }
     // Once a day: deadlines whose prep won't fit in the free time left ("tight" ones only show in the app).
@@ -293,6 +308,10 @@ async function remindUser(u: Settings, now: Date) {
   const events = await listEvents(userId, calendars.map((c) => c.id), now.toISOString(), new Date(+now + LOOKAHEAD_MS).toISOString());
   const stages = { remind: u.remind_popup, alarm: u.alarm_at_start };
   const done = await doneKeys(userId);
+  // Quiet while busy (a class, meeting, appointment): the end of the busy timed event on now, if any (sendPush holds check-ins and summaries till then).
+  const on = events.filter((e) => e.busy && !e.allDay && new Date(e.start) <= now && new Date(e.end) > now);
+  const busyUntil = on.length ? new Date(Math.max(...on.map((e) => +new Date(e.end)))) : null;
+  await sql`update users set busy_until = ${busyUntil} where id = ${userId}`;
 
   let sent = 0;
   for (const e of events) {

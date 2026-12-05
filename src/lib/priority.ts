@@ -26,6 +26,13 @@ export function splitNow<T extends { severity: Severity; status: Status; due: st
   const pick = new Set(open.filter((p) => doNow(p, now)).sort(byPriority).slice(0, NOW_MAX));
   return [open.filter((p) => pick.has(p)), open.filter((p) => !pick.has(p))];
 }
+// The 8 am list: "Today's Do now: 4 tasks, 2 from your HOD", the titles below. vip is an important person's role.
+export function doNowText(items: { title: string; vip?: string }[]) {
+  const vips = items.filter((p) => p.vip);
+  const roles = new Set(vips.map((p) => p.vip));
+  const from = vips.length ? `, ${vips.length} from ${roles.size === 1 ? `your ${vips[0].vip}` : "important people"}` : "";
+  return { title: `Today's Do now: ${items.length} task${items.length === 1 ? "" : "s"}${from}`, body: items.map((p) => p.title).join(" · ") };
+}
 // Work still to do against free time left before it's due: none to spare → two levels up, less than double → one.
 export const squeeze = (work: number, free: number) => (work <= 0 ? 0 : free < work ? 2 : free < work * 2 ? 1 : 0);
 // Your own order (rank, from dragging cards) over date order: ranked items take the places ranked items hold in the

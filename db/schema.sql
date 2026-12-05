@@ -388,3 +388,48 @@ create table if not exists title_kinds (
   primary key (user_id, title_key)
 );
 alter table title_kinds enable row level security;
+
+-- Who asked, as the AI read the email: a student, faculty (a teacher, colleague or college office) or industry (a
+-- company or client); null: anyone else. Kept on the to-do it becomes, for the Who filter.
+-- sender_group: the sender's group as the AI named it for this person ("Students", "Clients", "Team"), any role.
+alter table mail_finds add column if not exists sender_group text;
+alter table todos add column if not exists sender_group text;
+alter table mail_finds drop constraint if exists mail_finds_sender_group_check;
+alter table todos drop constraint if exists todos_sender_group_check;
+update mail_finds set sender_group = initcap(sender_group) || case when sender_group = 'student' then 's' else '' end where sender_group in ('student', 'faculty', 'industry');
+update todos set sender_group = initcap(sender_group) || case when sender_group = 'student' then 's' else '' end where sender_group in ('student', 'faculty', 'industry');
+-- Alike requests: the AI's short name for routine work many people ask for the same way ("Verify student
+-- documents"). An open email to-do with the same batch takes the next one as one more checklist item:
+-- [{text, from, link, done}].
+alter table mail_finds add column if not exists batch text;
+alter table todos add column if not exists batch text;
+alter table todos add column if not exists checklist jsonb not null default '[]';
+-- Waiting for a reply: emails you sent that asked something and have had no answer for 3 days (Gmail headers and
+-- Gmail's short preview only). status: waiting, answered (a reply came) or dismissed (you said it's fine).
+create table if not exists mail_waiting (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  message_id text not null,
+  thread_id text not null,
+  account_email text not null,
+  to_name text not null,
+  to_email text not null,
+  subject text not null default '',
+  sent_at timestamptz not null,
+  status text not null default 'waiting' check (status in ('waiting', 'answered', 'dismissed')),
+  notified_at timestamptz,
+  unique (user_id, message_id)
+);
+alter table mail_waiting enable row level security;
+alter table users add column if not exists sent_checked_at timestamptz;
+-- Quiet during class: nudges (check-ins, lists, email finds, follow-ups) wait while a busy event is on, and go out
+-- when it ends. busy_until: the end of the event on now, kept by the minute job; held_pushes: what's waiting.
+alter table users add column if not exists quiet_in_events boolean not null default true;
+alter table users add column if not exists busy_until timestamptz;
+create table if not exists held_pushes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  payload jsonb not null,
+  held_at timestamptz not null default now()
+);
+alter table held_pushes enable row level security;

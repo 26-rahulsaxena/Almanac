@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { clashFixes, dayPlan, fitPrep, prepStates, riskText, startChoices, weekReview, whatNow, workList, type Work } from "./coach";
+import { clashFixes, dayPlan, fitPrep, prepStates, riskText, startChoices, weekReview, whatNow, workList, workload, workloadText, type Work } from "./coach";
 
 const IST = "Asia/Kolkata";
 const at = (local: string) => new Date(`${local}+05:30`);
@@ -211,5 +211,20 @@ describe("morning clash check", () => {
       ["Gym", at("2026-11-04T08:00")],
       ["Walk", at("2026-11-04T21:00")],
     ]);
+  });
+});
+
+describe("workload", () => {
+  const now = at("2026-11-04T20:00");
+  const events = [ev("College", "2026-11-05T08:00", "2026-11-05T20:00")]; // free: 8–10 pm tonight only
+  const todo = (id: string, minutes: number) => ({ id, title: id, minutes, due_at: at("2026-11-05T18:00"), done: false, event_id: null });
+  test("warns when the work due in the next days needs more than the free time", () => {
+    const l = workload(events, [todo("a", 90), todo("b", 90)], [], new Map(), now, IST, 1);
+    expect(l).toEqual({ days: 1, count: 2, need: 180, free: 120 });
+    expect(workloadText(l!).body).toBe("2 tasks need 3 h, only 2 h free. Move some, drop some, or ask for more time.");
+  });
+  test("quiet when it fits, or when it's one task (that has its own warning)", () => {
+    expect(workload(events, [todo("a", 60), todo("b", 30)], [], new Map(), now, IST, 1)).toBeNull();
+    expect(workload(events, [todo("a", 300)], [], new Map(), now, IST, 1)).toBeNull();
   });
 });

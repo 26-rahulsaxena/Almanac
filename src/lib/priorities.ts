@@ -8,6 +8,8 @@ import { byPriority, effective, isTracked, knownTitle, NEAR_DAYS, SEVERITIES, sq
 import { midnightIn } from "./reminders";
 import { length } from "./time";
 import { titleKinds } from "./title-kinds";
+import type { CheckItem } from "./mail";
+import type { Who } from "./mail-parse";
 
 export type Priority = {
   key: string; // calendarId:eventId
@@ -33,12 +35,14 @@ export type Priority = {
   rank?: number; // where you dragged it (users.priority_order); none: by date
   vip?: string; // from, or with, someone you marked important: their role ("HOD")
   person?: { email: string; name: string }; // and who they are, for the filter
+  group?: Who; // an email to-do from a student, faculty or industry
+  steps?: CheckItem[]; // an email to-do alike requests joined: each one's step
 };
 
 // The calendarId of a to-do from an email in Priorities (its eventId is the to-do's id).
 export const TODO = "todo";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-type MailTodo = { id: string; title: string; minutes: number; due_at: Date; sender: string | null; sender_email: string | null; mail_link: string; task_id: string | null; calendar_id: string | null; event_id: string | null };
+type MailTodo = { id: string; title: string; minutes: number; due_at: Date; sender: string | null; sender_email: string | null; mail_link: string; task_id: string | null; calendar_id: string | null; event_id: string | null; sender_group: Who | null; checklist: CheckItem[] };
 
 // The to-do a Priorities item is (a "where" condition): the email to-do itself, or the to-do booked as that event.
 export const todoOf = (calendarId: string, eventId: string) =>
@@ -89,7 +93,7 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       select id, title, minutes, due_at, sender, sender_email from todos where user_id = ${userId} and not done and event_id is null`,
     // To-dos from email are listed, overdue ones too, until done.
     sql<MailTodo[]>`
-      select id, title, minutes, due_at, sender, sender_email, mail_link, task_id, calendar_id, event_id from todos
+      select id, title, minutes, due_at, sender, sender_email, mail_link, task_id, calendar_id, event_id, sender_group, checklist from todos
       where user_id = ${userId} and not done and mail_link is not null and due_at < ${until}`,
     sql<{ priority_order: string[] }[]>`select priority_order from users where id = ${userId}`,
     importantPeople(userId),
@@ -194,6 +198,8 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       person: person && { email: person.email, name: person.name },
       from: t.sender ?? undefined,
       link: t.mail_link,
+      group: t.sender_group ?? undefined,
+      steps: t.checklist.length ? t.checklist : undefined,
     });
   }
   for (const t of todos) {

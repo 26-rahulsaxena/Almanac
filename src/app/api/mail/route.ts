@@ -2,6 +2,7 @@ import { auth } from "@/auth";
 import { sql } from "@/lib/db";
 import { ReauthError } from "@/lib/google";
 import { addFind, FIELDS, waitingFinds, type MailFind } from "@/lib/mail";
+import { waitingReplies } from "@/lib/follow-up";
 import { me } from "@/lib/planner";
 import { InvalidInput } from "@/lib/validate";
 
@@ -9,13 +10,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 
 // GET /api/mail → what was found in your email and is waiting for Add / Not now (Ask-first mode).
-// ?skipped=1 → the ones you answered Not now that are still to come.
+// ?skipped=1 → the ones you answered Not now that are still to come. ?waiting=1 → emails you sent with no reply yet.
 export async function GET(req: Request) {
   const u = await me((await auth())?.user?.id);
   if (!u) return fail("signin", 401);
+  if (new URL(req.url).searchParams.has("waiting")) return Response.json(await waitingReplies(u.id));
   return Response.json(await waitingFinds(u.id, new URL(req.url).searchParams.has("skipped") ? "dismissed" : "waiting"));
 }
 
+// POST /api/mail {id, action: "unwait"} → a sent email you no longer wait on leaves that list (answers with it).
 // POST /api/mail {id, action: "restore"} → a skipped one goes back on the waiting list (answers with that list).
 // POST /api/mail {id, action: "add" | "dismiss", start?: ISO, invite?: boolean} → answers with the fresh list. invite:
 // send the sender a calendar invite (meetings and calls). start: the time you
@@ -25,7 +28,11 @@ export async function POST(req: Request) {
   const u = await me(session?.user?.id);
   if (!u) return fail("signin", 401);
   const b = await req.json().catch(() => null);
-  if (!UUID.test(b?.id ?? "") || !["add", "dismiss", "restore"].includes(b?.action)) return fail("Invalid request");
+  if (!UUID.test(b?.id ?? "") || !["add", "dismiss", "restore", "unwait"].includes(b?.action)) return fail("Invalid request");
+  if (b.action === "unwait") {
+    await sql`update mail_waiting set status = 'dismissed' where id = ${b.id} and user_id = ${u.id}`;
+    return Response.json(await waitingReplies(u.id));
+  }
   if (b.action === "restore") {
     await sql`update mail_finds set status = 'waiting' where id = ${b.id} and user_id = ${u.id} and status = 'dismissed' and start_at > now()`;
     return Response.json(await waitingFinds(u.id));

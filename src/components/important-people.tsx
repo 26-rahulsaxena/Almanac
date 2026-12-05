@@ -4,7 +4,7 @@ import type { Important, Suggestion } from "@/lib/people";
 import { Fold, TURN } from "./fold";
 
 // Samples, one tap each; any other role can be typed.
-const ROLES = ["HOD", "Dean", "Principal", "Director", "Registrar", "Manager", "Client", "Industry contact"];
+const ROLES = ["Boss", "Manager", "Client", "Team lead", "Director", "HOD", "Dean", "Principal", "Family"];
 const chip = (on: boolean) => `rounded-full border px-2.5 py-1 text-xs transition ${on ? "border-accent bg-accent/15 font-medium text-ink" : "border-line text-muted hover:border-ink/40 hover:text-ink"}`;
 
 // Settings → Planning: people you mark important (with a role) rank higher: their email requests and meetings with
@@ -60,11 +60,11 @@ export function ImportantPeople({ gmail }: { gmail: boolean }) {
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="text-xs text-muted">
             Email address
-            <input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="hod.cse@college.edu" className="mt-1 w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-sm text-ink" />
+            <input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@company.com" className="mt-1 w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-sm text-ink" />
           </label>
           <label className="text-xs text-muted">
             Name (optional)
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Dr. Mehta" className="mt-1 w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-sm text-ink" />
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Priya Shah" className="mt-1 w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-sm text-ink" />
           </label>
         </div>
         <fieldset>
@@ -81,7 +81,7 @@ export function ImportantPeople({ gmail }: { gmail: boolean }) {
             value={ROLES.includes(form.role) ? "" : form.role}
             onChange={(e) => setForm({ ...form, role: e.target.value })}
             maxLength={40}
-            placeholder="Or type your own: Placement head, Mentor…"
+            placeholder="Or type your own: Mentor, Investor, Coach…"
             className="mt-2 w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-sm"
           />
         </fieldset>

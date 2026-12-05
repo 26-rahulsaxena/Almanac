@@ -3,6 +3,7 @@
 Agreed on 4 Dec 2026. Parts 1 to 4 are built; the workspace ideas are not built yet.
 
 ## Decided
+- **Almanac is for anyone** (Dec 2026): students, teachers, office staff, managers, freelancers, families. Nothing may assume a college: groups, roles and wording come from the user's own "About you" and data, with examples from several kinds of work.
 
 - The Priorities list covers the **next 30 days** (`WINDOW_DAYS` in `src/lib/priority.ts`).
 - The "Skipped" list shows only tasks the user set aside with "Not now", not every email the AI passed over.
@@ -59,14 +60,14 @@ Agreed on 4 Dec 2026. Parts 1 to 4 are built; the workspace ideas are not built 
 ### Personal workspace ideas (all accepted)
 1. **Important people.** Mark someone (HOD, Dean, an industry contact) as Important, and their requests rank higher. Almanac also learns whose requests you deal with quickly. Uses the `people` table. Tokens: none.
    - Built as: Settings → Planning → Important people (`src/components/important-people.tsx`, `/api/people`). A role (sample chips: HOD, Dean, Principal… or your own) goes in `people.role`. Their email to-dos and meetings with them go one level up (`src/lib/priorities.ts`), the AI is told and never rates them below that, their Email cards come first with a role chip. Scan my email (`src/lib/people-scan.ts`) reads only Gmail headers from the last 90 days and suggests up to 12 people; no AI. Not built yet: learning whose requests you deal with quickly.
-2. **Students / Faculty / Industry tags, with a filter.** The AI tags each task in the call that reads the email. Tokens: almost none.
-3. **Grouping alike requests.** For example, "Verify 12 students' documents" becomes one task with a checklist. Tokens: a little, in the same email call.
-4. **Waiting for a reply.** Remind the user to follow up when someone hasn't answered their email in 3 days. Uses Gmail headers only. Tokens: none.
+2. **Sender groups, with a filter** (first idea: Students / Faculty / Industry). The AI tags each task in the call that reads the email. Tokens: almost none. *Built:* any user, any role: the email AI names the sender's group for this person ("Students", "Clients", "Team"), given their "About you" role and the groups it used before (so names stay the same) → `sender_group` (free text) on finds and to-dos; a Who filter in Priorities and Email, a chip on email cards.
+3. **Grouping alike requests.** For example, "Verify 12 students' documents" becomes one task with a checklist. Tokens: a little, in the same email call. *Built:* the AI names a `batch`; an open email to-do with the same batch gets the new request as a step (`todos.checklist`, `joinStep` in `mail-parse.ts`), ticked on the card (`action: "step"`).
+4. **Waiting for a reply.** Remind the user to follow up when someone hasn't answered their email in 3 days. Uses Gmail headers only. Tokens: none. *Built:* `src/lib/follow-up.ts`, every 6 h from the minute job: sent mail 3–14 days old that asks something of up to 3 people, with no reply in the thread → `mail_waiting`, one push, and a "Waiting for a reply" list on the Email tab (Follow up / No need).
 5. **Time blocks for Do now tasks.** Use the existing auto-planner. Tokens: none.
-6. **Morning list.** Add "Today's Do now: 4 tasks, 2 from the HOD" to the 8 am digest. Tokens: none.
-7. **Workload warning.** For example: "18 tasks this week need 9 h, only 6 h free." Uses the coach's risks. Tokens: none.
+6. **Morning list.** Add "Today's Do now: 4 tasks, 2 from the HOD" to the 8 am digest. Tokens: none. *Built:* `doNowText` in `priority.ts`, sent by `morningDigest`.
+7. **Workload warning.** For example: "18 tasks this week need 9 h, only 6 h free." Uses the coach's risks. Tokens: none. *Built:* `workload` in `coach.ts` (next 5 days' to-dos and deadline prep vs free time): a box on the Today card with Not now, and an 8 am push.
 8. **Monthly patterns.** Spot requests that repeat every month and suggest a Routine. Tokens: a little (once a day or week).
-9. **Quiet during class.** Hold reminders while a class or meeting is on the calendar, and send them when it ends. Tokens: none.
+9. **Quiet while busy** (first idea: quiet during class). Hold reminders while a class, meeting or appointment is on the calendar, and send them when it ends. Tokens: none. *Built:* the minute job saves `users.busy_until` (end of the busy timed event on now); `sendPush` puts check-ins, summaries and reviews in `held_pushes` until then, `sendHeld` sends them after. Event reminders and alarms still ring. On/off: Settings → Alerts → Reminders and alarms → Quiet while I'm busy (`users.quiet_in_events`, on by default).
 10. **Reply drafts.** Approve makes a Gmail draft; the user sends it. This needs one more Google permission (`gmail.compose`). Tokens: medium (one AI call per draft). Do this last.
 
 ### Later

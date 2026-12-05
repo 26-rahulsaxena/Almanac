@@ -2,7 +2,9 @@ import { auth } from "@/auth";
 import { sql } from "@/lib/db";
 import { setTaskDone } from "@/lib/calendar";
 import { ReauthError } from "@/lib/google";
-import { ensureState, loadPriorities, todoOf } from "@/lib/priorities";
+import { tickStep } from "@/lib/mail";
+import { ensureState, loadPriorities, TODO, todoOf } from "@/lib/priorities";
+import { InvalidInput } from "@/lib/validate";
 import { SAFETY_MS, SEVERITIES, titleKey } from "@/lib/priority";
 import { syncTasks } from "@/lib/task-sync";
 
@@ -33,6 +35,8 @@ export async function GET() {
 //   severity {severity | null}: remembered for every event with the same name (null = back to the suggestion)
 //   deadline {deadline: true | false | null}: show in / hide from Priorities      doing {minutes}
 //   later {until: ISO}           done, stuck, open (undo)
+// POST /api/priorities {calendarId: "todo", eventId, action: "step", step, done} → ticks one step of an email to-do
+// alike requests joined (or back on), returns the updated list.
 // POST /api/priorities {action: "order", keys} → your own order (dragged cards), keys in order; [] = by date. {ok}.
 export async function POST(req: Request) {
   const u = await me();
@@ -45,6 +49,19 @@ export async function POST(req: Request) {
     return Response.json({ ok: true });
   }
   const { calendarId, eventId, action } = b ?? {};
+  if (action === "step") {
+    if (calendarId !== TODO || typeof eventId !== "string" || !Number.isInteger(b.step) || b.step < 0 || typeof b.done !== "boolean") return fail("Invalid request");
+    try {
+      if (!/^[0-9a-f-]{36}$/.test(eventId)) return fail("Invalid request");
+      await tickStep(u.id, eventId, b.step, b.done);
+      return Response.json(await loadPriorities(u.id, u.timezone, u.hidden_calendars));
+    } catch (err) {
+      if (err instanceof InvalidInput) return fail(err.message);
+      if (err instanceof ReauthError) return fail("reauth", 401);
+      console.error(err);
+      return fail("Couldn't tick that. Try again.", 502);
+    }
+  }
   if (typeof calendarId !== "string" || calendarId.length > 300 || typeof eventId !== "string" || eventId.length > 1024 || !ACTIONS.includes(action)) {
     return fail("Invalid request");
   }

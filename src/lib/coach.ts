@@ -2,7 +2,7 @@
 // Pure, so it's tested; coach-data.ts reads Google and the database and feeds it. It only advises: anything that
 // books time is a button the person presses.
 
-import { freeByDay, ymdIn } from "./plan";
+import { freeByDay, freeMinutesBefore, ymdIn } from "./plan";
 import { CATEGORY_LABEL, classify, SEVERITIES, suggest, type Category, type Severity, type Status } from "./priority";
 import { midnightIn } from "./reminders";
 import { length, type Interval } from "./time";
@@ -114,6 +114,32 @@ export function riskText(risks: PrepState[], tz: string) {
   return risks.length === 1
     ? { title: `“${risks[0].title}” is at risk`, body: `${line(risks[0])}. Open Almanac to book what fits.` }
     : { title: `${risks.length} deadlines are at risk`, body: risks.map(line).join(" · ") };
+}
+
+// Workload: the work due in the next `days` (to-dos not booked yet, overdue ones too, and prep still to book for
+// deadlines) against the free waking time in those days. Only when it doesn't fit, and it's more than one thing
+// (one deadline that won't fit is already its own "at risk" warning).
+export type Load = { days: number; count: number; need: number; free: number };
+export function workload(events: Busy[], todos: TodoIn[], deadlines: DeadlineIn[], prepped: Map<string, number>, now: Date, tz: string, days = 5): Load | null {
+  const until = new Date(+now + days * DAY);
+  const work = [
+    ...todos.filter((t) => !t.done && !t.event_id && !!t.due_at && t.due_at <= until).map((t) => t.minutes),
+    ...openDeadlines(deadlines)
+      .filter((p) => new Date(p.due) <= until)
+      .map((p) => prepNeed(p, prepped.get(p.key) ?? 0).left)
+      .filter((m) => m > 0),
+  ];
+  const need = work.reduce((a, b) => a + b, 0);
+  const free = Math.floor(freeMinutesBefore(freeByDay(events, now, tz, days + 1, 15), until) / 15) * 15;
+  return work.length > 1 && need > free ? { days, count: work.length, need, free } : null;
+}
+
+// "Too much for the next 5 days": the 8 am warning and the app's.
+export function workloadText(l: Load) {
+  return {
+    title: `Too much for the next ${l.days} days`,
+    body: `${l.count} tasks need ${length(l.need)}, ${l.free ? `only ${length(l.free)}` : "no time"} free. Move some, drop some, or ask for more time.`,
+  };
 }
 
 const timedSpans = (events: Busy[]) =>

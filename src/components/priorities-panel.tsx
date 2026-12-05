@@ -15,6 +15,7 @@ export type PriorityAction =
   | { action: "deadline"; deadline: boolean | null }
   | { action: "doing"; minutes: number }
   | { action: "later"; until: string }
+  | { action: "step"; step: number; done: boolean }
   | { action: "done" | "stuck" | "open" };
 
 type Props = {
@@ -59,6 +60,7 @@ export function PrioritiesPanel({ items, onAction, onOrder: saveOrder }: Props) 
   // covers every card. Do now / Do later stay as they are for the whole list; filters only hide cards.
   const filters = useFilters(items, [
     { key: "who", label: "People", of: (p) => p.person && `${p.person.name || p.person.email}${p.vip ? ` · ${p.vip}` : ""}` },
+    { key: "group", label: "Who", of: (p) => p.group },
     { key: "when", label: "When", of: (p) => whenOf(p.due, now), order: WHEN },
     { key: "level", label: "Urgent", of: (p) => SEVERITY_LABEL[p.severity], order: [...SEVERITIES].reverse().map((s) => SEVERITY_LABEL[s]) },
     { key: "kind", label: "Type", of: (p) => CATEGORY_LABEL[p.category], order: Object.values(CATEGORY_LABEL) },
@@ -365,6 +367,32 @@ function Card({ p, onAction, grip }: { p: Priority; onAction: (a: PriorityAction
               Open in Gmail
             </a>
           </p>
+        )}
+        {/* Alike requests joined into this one: a step each, ticked on its own; Done still closes the whole to-do. */}
+        {p.steps && (
+          <ul className="mt-2 space-y-1" aria-label={`Steps of ${title}`}>
+            {p.steps.map((s, i) => (
+              <li key={i} className="flex items-start gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={s.done}
+                  disabled={busy || p.status === "done"}
+                  onChange={(e) => act({ action: "step", step: i, done: e.target.checked })}
+                  aria-label={s.text}
+                  className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]"
+                />
+                <span className={`min-w-0 flex-1 break-words ${s.done ? "text-muted line-through" : ""}`}>
+                  {s.text}
+                  {s.from && <span className="text-muted"> · {s.from}</span>}
+                  {s.link && (
+                    <a href={s.link} target="_blank" rel="noopener noreferrer" className="ml-1.5 font-medium text-accent hover:underline">
+                      Email
+                    </a>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
         {status && (
           <p className="mt-1 text-xs font-medium" style={{ color: p.status === "stuck" ? "var(--sev-critical)" : undefined }}>

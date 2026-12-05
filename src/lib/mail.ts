@@ -9,7 +9,9 @@ import { askJson, hasAi } from "./ai";
 import { listCalendars, type Cal } from "./calendar";
 import { sql } from "./db";
 import { GoogleError, googleAs, type GoogleAccount } from "./google";
-import { gmailLink, header, linksOf, parseFinds, prompt, senderEmail, senderName, skip, SYSTEM, textOf, whenOf, type Find, type Kind, type Mail, type Part } from "./mail-parse";
+import { gmailLink, header, linksOf, parseFinds, prompt, senderEmail, senderName, skip, SYSTEM, textOf, whenOf, type Find, type Kind, type Mail, type Part, type Who, batchTitle, joinStep, senders, type CheckItem } from "./mail-parse";
+export { batchTitle, type CheckItem };
+import { profileLine } from "./profile";
 import { midnightIn } from "./reminders";
 import { bookBlock, upcoming, type User } from "./planner";
 import { sendPush } from "./push";
@@ -31,8 +33,9 @@ type Inbox = GoogleAccount & { email: string; since: Date | null };
 // pick_time: a meeting or call the email gave no time for; start_at is only Almanac's suggestion, you pick.
 // no_due: a request that gave no deadline (start_at is the end of the next day).
 // role: the sender is someone you marked important (Settings → Planning), only on the Email tab's lists.
-export type MailFind = { id: string; message_id: string; thread_id: string; kind: Kind; title: string; start_at: Date; end_at: Date | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject: string; links: string[]; role?: string | null };
-export const FIELDS = "id, message_id, coalesce(thread_id, message_id) as thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due, subject, links";
+// sender_group: the sender's group as the AI named it for this person ("Students", "Clients"). batch: routine work's shared name (mail-parse.ts).
+export type MailFind = { id: string; message_id: string; thread_id: string; kind: Kind; title: string; start_at: Date; end_at: Date | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject: string; links: string[]; role?: string | null; sender_group: Who | null; batch: string | null };
+export const FIELDS = "id, message_id, coalesce(thread_id, message_id) as thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due, subject, links, sender_group, batch";
 const NO_DUE_DAYS = 3; // a request with no deadline counts only from an email this recent, not a month-old "please check"
 
 // Users whose mail is due a read (switched on, Gmail allowed in at least one of their Google accounts, not already
@@ -129,10 +132,19 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
     if (text) mails.push({ id: m.id, thread: m.threadId, from: header(m.payload, "From"), subject: header(m.payload, "Subject").slice(0, 200), sent: new Date(+m.internalDate), text, links: linksOf(m.payload) });
   }
 
+  // The reader's role and the groups their mail was sorted into before, so groups fit them and stay the same names.
+  const [me] = mails.length
+    ? await sql<{ profile: unknown; groups: string[] }[]>`
+        select profile, array(
+          select g from (select sender_group as g, created_at from todos where user_id = ${u.id} and sender_group is not null
+                         union all select sender_group, created_at from mail_finds where user_id = ${u.id} and sender_group is not null) x
+          group by g order by max(created_at) desc limit 12) as groups
+        from users where id = ${u.id}`
+    : [];
   const finds: { f: Find; m: Mail }[] = [];
   for (let i = 0; i < mails.length; i += BATCH) {
     const batch = mails.slice(i, i + BATCH);
-    const raw = await askJson(SYSTEM, prompt(batch, now, u.timezone), 60_000);
+    const raw = await askJson(SYSTEM, prompt(batch, now, u.timezone, profileLine(me?.profile), me?.groups ?? []), 60_000);
     for (const f of parseFinds(raw, batch.length, now, u.timezone)) finds.push({ f, m: batch[f.mail] });
   }
   // Read: only now that the AI has answered for all of them (if it failed, they're tried again next minute).
@@ -150,8 +162,8 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
     const when = whenOf(f, now, u.timezone, free);
     if (!when) continue;
     const [row] = await sql<MailFind[]>`
-      insert into mail_finds (user_id, message_id, thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due, subject, links)
-      values (${u.id}, ${m.id}, ${m.thread ?? null}, ${f.kind}, ${f.title}, ${when.start}, ${when.end}, ${f.summary}, ${f.quote}, ${senderName(m.from).slice(0, 120)}, ${inbox.main ? null : inbox.email}, ${!!when.end && !f.time}, ${senderEmail(m.from)}, ${f.noDue}, ${m.subject}, ${m.links ?? []})
+      insert into mail_finds (user_id, message_id, thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due, subject, links, sender_group, batch)
+      values (${u.id}, ${m.id}, ${m.thread ?? null}, ${f.kind}, ${f.title}, ${when.start}, ${when.end}, ${f.summary}, ${f.quote}, ${senderName(m.from).slice(0, 120)}, ${inbox.main ? null : inbox.email}, ${!!when.end && !f.time}, ${senderEmail(m.from)}, ${f.noDue}, ${m.subject}, ${m.links ?? []}, ${f.who}, ${f.batch})
       on conflict do nothing
       returning ${sql.unsafe(FIELDS)}`;
     if (!row) continue;
@@ -225,11 +237,34 @@ export async function addFind(u: User & { email: string }, f: MailFind, calendar
     });
   } else {
     const link = gmailLink(f.account_email ?? u.email, f.thread_id);
-    await sql`
-      insert into todos (user_id, title, due_at, minutes, sender, sender_email, mail_link)
-      values (${u.id}, ${f.title}, ${f.start_at}, ${f.kind === "request" ? 30 : 60}, ${f.sender}, ${f.sender_email?.toLowerCase() ?? null}, ${link})`;
+    const minutes = f.kind === "request" ? 30 : 60;
+    // Routine work someone else already asked for, still open: one more step on that to-do, not a to-do of its own.
+    const [same] = f.batch
+      ? await sql<{ id: string; title: string; sender: string | null; mail_link: string | null; checklist: CheckItem[] }[]>`
+          select id, title, sender, mail_link, checklist from todos
+          where user_id = ${u.id} and not done and mail_link is not null and lower(batch) = lower(${f.batch}) order by created_at limit 1`
+      : [];
+    if (same) {
+      const items = joinStep(same, { text: f.title, from: f.sender, link, done: false });
+      await sql`
+        update todos set title = ${batchTitle(f.batch!, items)}, checklist = ${sql.json(items)}, sender = ${senders(items)},
+          due_at = least(due_at, ${f.start_at}), minutes = least(720, minutes + ${minutes})
+        where id = ${same.id}`;
+    } else {
+      await sql`
+        insert into todos (user_id, title, due_at, minutes, sender, sender_email, mail_link, sender_group, batch)
+        values (${u.id}, ${f.title}, ${f.start_at}, ${minutes}, ${f.sender}, ${f.sender_email?.toLowerCase() ?? null}, ${link}, ${f.sender_group}, ${f.batch})`;
+    }
   }
   await sql`update mail_finds set status = 'added' where id = ${f.id}`;
+}
+
+// Ticks one step of a to-do alike requests joined (or back on); its title counts the steps still open.
+export async function tickStep(userId: string, todoId: string, step: number, done: boolean) {
+  const [t] = await sql<{ title: string; batch: string | null; checklist: CheckItem[] }[]>`select title, batch, checklist from todos where id = ${todoId} and user_id = ${userId}`;
+  if (!t?.checklist[step]) throw new InvalidInput("That step is no longer there.");
+  const items = t.checklist.map((x, i) => (i === step ? { ...x, done } : x));
+  await sql`update todos set checklist = ${sql.json(items)}, title = ${t.batch ? batchTitle(t.batch, items) : t.title} where id = ${todoId}`;
 }
 
 // The sender's address: kept with the find, or (found before addresses were kept) read again from the email's From.

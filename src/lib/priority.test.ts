@@ -1,6 +1,6 @@
 process.env.TZ = "Asia/Kolkata";
 import { describe, expect, test } from "vitest";
-import { byPriority, classify, doNow, knownTitle, NOW_MAX, splitNow, squeeze, withOrder, effective, isTracked, laterOptions, latestSafe, suggest, titleKey } from "./priority";
+import { byPriority, classify, doNow, doNowText, knownTitle, NOW_MAX, splitNow, squeeze, withOrder, effective, isTracked, laterOptions, latestSafe, suggest, titleKey } from "./priority";
 
 const now = new Date(2026, 10, 3, 14, 0); // Tue 3 Nov, 2 pm IST
 const inHours = (h: number) => new Date(+now + h * 3_600_000);
@@ -165,4 +165,10 @@ test("titles in other languages: the AI's reading counts when the rules' words d
   expect(classify({ ...e, kind: "deadline" })).toEqual({ category: "deadline", importance: 3 });
   expect(classify({ ...e, title: "Team meeting", kind: "leisure" }).category).toBe("work"); // the words win
   expect(knownTitle("Prepare slides")).toBe(true);
+});
+
+test("the 8 am Do now list names who it's from", () => {
+  expect(doNowText([{ title: "A", vip: "HOD" }, { title: "B" }, { title: "C", vip: "HOD" }])).toEqual({ title: "Today's Do now: 3 tasks, 2 from your HOD", body: "A · B · C" });
+  expect(doNowText([{ title: "A", vip: "HOD" }, { title: "B", vip: "Dean" }]).title).toBe("Today's Do now: 2 tasks, 2 from important people");
+  expect(doNowText([{ title: "A" }]).title).toBe("Today's Do now: 1 task");
 });

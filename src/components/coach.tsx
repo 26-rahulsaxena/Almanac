@@ -2,7 +2,7 @@
 import { motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { length, whenParts } from "@/lib/time";
-import { startChoices, type DayPlan, type NowAnswer, type Pick, type PrepState, type WeekReview } from "@/lib/coach";
+import { startChoices, workloadText, type DayPlan, type Load, type NowAnswer, type Pick, type PrepState, type WeekReview } from "@/lib/coach";
 import { TimeWheel } from "./time-wheel";
 import { useDialog } from "./use-dialog";
 
@@ -10,6 +10,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: 
 const dayTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { weekday: "short", hour: "numeric", minute: "2-digit" });
 // "Not now" on an at-risk warning hides it on this device until tomorrow: {"<today>": [deadline keys]}.
 const RISK_NOT_NOW = "prepRiskNotNow";
+const LOAD = "workload"; // the workload heads-up's key among the hidden risks
 const todayKey = () => new Date().toDateString();
 const hours = (m: number) => length(Math.round(m / 5) * 5); // totals, to the nearest 5 min
 // A reason or note with its dates and times in bold ("due tomorrow night", "in 2 days"), so they stand out.
@@ -330,6 +331,7 @@ export function WhatNowBody({ onCalendarChange, onPick }: { onCalendarChange: ()
 export function TodayCard({ version, onCalendarChange, waiting, inDialog, skip, skipTodos = [] }: { version: number; onCalendarChange: () => void; waiting?: boolean; inDialog?: boolean; skip?: string | null; skipTodos?: string[] }) {
   const [plan, setPlan] = useState<DayPlan | null>(null);
   const [risks, setRisks] = useState<PrepState[]>([]);
+  const [heavy, setHeavy] = useState<Load | null>(null);
   const [hidden, setHidden] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem(RISK_NOT_NOW) ?? "{}")[todayKey()] ?? [];
@@ -342,7 +344,7 @@ export function TodayCard({ version, onCalendarChange, waiting, inDialog, skip, 
   const [choosing, setChoosing] = useState<string | null>(null); // the suggestion (by its start) whose time is being picked
 
   useEffect(() => {
-    load<{ today: DayPlan; risks?: PrepState[] }>("/api/coach").then((d) => (setPlan(d.today), setRisks(d.risks ?? []), setChoosing(null)), () => {});
+    load<{ today: DayPlan; risks?: PrepState[]; load?: Load | null }>("/api/coach").then((d) => (setPlan(d.today), setRisks(d.risks ?? []), setHeavy(d.load ?? null), setChoosing(null)), () => {});
   }, [version]);
 
   // A warning's buttons: book prep into the free time left, mark the deadline done, or hide it until tomorrow.
@@ -413,6 +415,18 @@ export function TodayCard({ version, onCalendarChange, waiting, inDialog, skip, 
         <span className="font-semibold text-ink">{length(plan.freeMinutes)}</span>
         {" free (today)"}
       </p>
+      {/* More work due in the next days than free time: a heads-up (Not now hides it until tomorrow, like a risk). */}
+      {heavy && !hidden.includes(LOAD) && (
+        <div role="status" className="mt-3 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2 text-sm lg:text-xs">
+          <p className="break-words font-medium">⚠ {workloadText(heavy).title}</p>
+          <p className="mt-0.5 text-muted">
+            {heavy.count} tasks need <span className="font-semibold text-ink">{length(heavy.need)}</span>, {heavy.free ? <>only <span className="font-semibold text-ink">{length(heavy.free)}</span></> : "no time"} free. Move some, drop some, or ask for more time.
+          </p>
+          <button type="button" onClick={() => riskAction({ key: LOAD } as PrepState, "later")} className="mt-1.5 rounded-full px-2 py-1 text-xs text-muted hover:text-ink">
+            Not now
+          </button>
+        </div>
+      )}
       {risks
         .filter((r) => !hidden.includes(r.key))
         .map((r) => (
