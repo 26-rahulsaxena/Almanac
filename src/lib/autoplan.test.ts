@@ -21,6 +21,19 @@ describe("to-dos", () => {
     expect(plan.placements).toEqual([{ kind: "todo", id: "t", from: block, to: span("2026-11-04T09:15", "2026-11-04T10:15") }]);
   });
 
+  test("goes inside your own hours, past midnight too", () => {
+    const night = autoPlan([], [todo({})], [], now, IST, 7, [21, 29]);
+    expect(night.placements[0].to).toEqual(span("2026-11-04T21:00", "2026-11-04T22:00"));
+    const late = autoPlan([span("2026-11-04T21:00", "2026-11-05T02:00")], [todo({})], [], now, IST, 7, [21, 29]);
+    expect(late.placements[0].to).toEqual(span("2026-11-05T02:00", "2026-11-05T03:00"));
+  });
+
+  test("when your hours change, a block now outside them moves in; otherwise it stays", () => {
+    const block = span("2026-11-04T10:00", "2026-11-04T11:00");
+    expect(autoPlan([], [todo({ block })], [], now, IST, 7, [14, 22]).placements).toEqual([]);
+    expect(autoPlan([], [todo({ block })], [], now, IST, 7, [14, 22], true).placements).toEqual([{ kind: "todo", id: "t", from: block, to: span("2026-11-04T14:00", "2026-11-04T15:00") }]);
+  });
+
   test("a block with nothing in its way stays where it is", () => {
     const plan = autoPlan([], [todo({ block: span("2026-11-04T14:00", "2026-11-04T15:00") })], [], now, IST);
     expect(plan.placements).toEqual([]);

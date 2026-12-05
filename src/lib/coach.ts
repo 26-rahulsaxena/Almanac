@@ -2,14 +2,14 @@
 // Pure, so it's tested; coach-data.ts reads Google and the database and feeds it. It only advises: anything that
 // books time is a button the person presses.
 
-import { freeByDay, freeMinutesBefore, ymdIn } from "./plan";
+import { dayWindow, freeByDay, freeMinutesBefore, ymdIn } from "./plan";
+import type { Hours } from "./profile";
 import { CATEGORY_LABEL, classify, SEVERITIES, suggest, type Category, type Severity, type Status } from "./priority";
-import { midnightIn } from "./reminders";
 import { length, type Interval } from "./time";
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
-const LATE_HOUR = 22; // after this (and before EARLY_HOUR) the advice is to rest
+const LATE_HOUR = 22; // after this (and before EARLY_HOUR) the advice is to rest, unless you set your own hours
 const EARLY_HOUR = 7;
 
 type Busy = { title: string; start: string; end: string; allDay: boolean; busy: boolean; calendarId?: string; description?: string };
@@ -27,7 +27,6 @@ export type Pick = { title: string; why: string; minutes: number; need?: number;
 
 const time = (d: Date, tz: string) => d.toLocaleTimeString("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" });
 const dayTime = (d: Date, tz: string) => d.toLocaleString("en-IN", { timeZone: tz, weekday: "short", hour: "numeric", minute: "2-digit" });
-const hourIn = (d: Date, tz: string) => +new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", hourCycle: "h23" }).format(d);
 
 const rankOf = (s: Severity) => SEVERITIES.indexOf(s);
 const openDeadlines = (deadlines: DeadlineIn[]) => deadlines.filter((p) => p.category === "deadline" && p.status !== "done");
@@ -62,9 +61,9 @@ export function workList(todos: TodoIn[], deadlines: DeadlineIn[], now: Date, tz
   return [...fromTodos, ...fromDeadlines].sort((a, b) => rankOf(b.severity) - rankOf(a.severity) || (a.due ? +a.due : Infinity) - (b.due ? +b.due : Infinity));
 }
 
-// Free stretches of 30 min or more from now until `due` (waking hours only).
-function freeBefore(events: Busy[], now: Date, due: Date, tz: string): Interval[] {
-  return freeByDay(events, now, tz, Math.ceil((+due - +now) / DAY) + 1, 30)
+// Free stretches of 30 min or more from now until `due` (in your day's hours only).
+function freeBefore(events: Busy[], now: Date, due: Date, tz: string, hours?: Hours | null): Interval[] {
+  return freeByDay(events, now, tz, Math.ceil((+due - +now) / DAY) + 1, 30, hours)
     .flatMap((d) => d.slots)
     .filter((s) => s.start < due && +(s.end > due ? due : s.end) - +s.start >= 30 * MIN)
     .map((s) => ({ start: s.start, end: s.end > due ? due : s.end }));
@@ -73,21 +72,21 @@ function freeBefore(events: Busy[], now: Date, due: Date, tz: string): Interval[
 // For each open deadline with prep still to book: how much, and the free time left before it. risk: it won't fit;
 // tight: under twice what's needed is free; ok otherwise.
 export type PrepState = { key: string; title: string; due: string; left: number; free: number; level: "risk" | "tight" | "ok" };
-export function prepStates(events: Busy[], deadlines: DeadlineIn[], prepped: Map<string, number>, now: Date, tz: string): PrepState[] {
+export function prepStates(events: Busy[], deadlines: DeadlineIn[], prepped: Map<string, number>, now: Date, tz: string, hours?: Hours | null): PrepState[] {
   return openDeadlines(deadlines).flatMap((p): PrepState[] => {
     const { left } = prepNeed(p, prepped.get(p.key) ?? 0);
     if (!left) return [];
-    const free = Math.round(freeBefore(events, now, new Date(p.due), tz).reduce((m, s) => m + (+s.end - +s.start) / MIN, 0));
+    const free = Math.round(freeBefore(events, now, new Date(p.due), tz, hours).reduce((m, s) => m + (+s.end - +s.start) / MIN, 0));
     return [{ key: p.key, title: p.title, due: p.due, left, free, level: free < left ? "risk" : free < 2 * left ? "tight" : "ok" }];
   });
 }
 
 // "Book what fits": sittings for the prep still to book, in the free time before the deadline. One a day first,
 // earliest first, then more on the same days (15 min apart) while some is still left.
-export function fitPrep(events: Busy[], p: DeadlineIn, booked: number, now: Date, tz: string): Interval[] {
+export function fitPrep(events: Busy[], p: DeadlineIn, booked: number, now: Date, tz: string, hours?: Hours | null): Interval[] {
   const { each, left: need } = prepNeed(p, booked);
   let left = need;
-  const slots = freeBefore(events, now, new Date(p.due), tz).map((s) => ({ at: +s.start, end: +s.end }));
+  const slots = freeBefore(events, now, new Date(p.due), tz, hours).map((s) => ({ at: +s.start, end: +s.end }));
   const days = new Set<string>();
   const out: Interval[] = [];
   for (const firstPass of [true, false]) {
@@ -120,7 +119,7 @@ export function riskText(risks: PrepState[], tz: string) {
 // deadlines) against the free waking time in those days. Only when it doesn't fit, and it's more than one thing
 // (one deadline that won't fit is already its own "at risk" warning).
 export type Load = { days: number; count: number; need: number; free: number };
-export function workload(events: Busy[], todos: TodoIn[], deadlines: DeadlineIn[], prepped: Map<string, number>, now: Date, tz: string, days = 5): Load | null {
+export function workload(events: Busy[], todos: TodoIn[], deadlines: DeadlineIn[], prepped: Map<string, number>, now: Date, tz: string, days = 5, hours?: Hours | null): Load | null {
   const until = new Date(+now + days * DAY);
   const work = [
     ...todos.filter((t) => !t.done && !t.event_id && !!t.due_at && t.due_at <= until).map((t) => t.minutes),
@@ -130,7 +129,7 @@ export function workload(events: Busy[], todos: TodoIn[], deadlines: DeadlineIn[
       .filter((m) => m > 0),
   ];
   const need = work.reduce((a, b) => a + b, 0);
-  const free = Math.floor(freeMinutesBefore(freeByDay(events, now, tz, days + 1, 15), until) / 15) * 15;
+  const free = Math.floor(freeMinutesBefore(freeByDay(events, now, tz, days + 1, 15, hours), until) / 15) * 15;
   return work.length > 1 && need > free ? { days, count: work.length, need, free } : null;
 }
 
@@ -156,18 +155,18 @@ export type NowAnswer = {
 };
 
 // "What should I do now?": one answer, from whether you're in something, how long you're free, and what matters most.
-export function whatNow(events: Busy[], work: Work[], now: Date, tz: string): NowAnswer {
+export function whatNow(events: Busy[], work: Work[], now: Date, tz: string, hours?: Hours | null): NowAnswer {
   const spans = timedSpans(events);
   const current = spans.find((s) => s.start <= now && s.end > now);
   const next = spans.find((s) => s.start > now);
   if (current) {
     return { state: "busy", headline: `You're in “${current.title}” until ${time(current.end, tz)}.`, detail: "Give it your attention; ask again when it's over.", picks: [] };
   }
-  const hour = hourIn(now, tz);
-  if (hour >= LATE_HOUR || hour < EARLY_HOUR) {
+  const day = dayWindow(now, tz, hours ?? [EARLY_HOUR, LATE_HOUR]);
+  if (!day) {
     return { state: "late", headline: "It's late. Rest now.", detail: next ? `Next up: “${next.title}”, ${dayTime(next.start, tz)}.` : "Nothing is booked next.", picks: [] };
   }
-  const endOfDay = new Date(+midnightIn(ymdIn(now, tz), tz) + LATE_HOUR * 60 * MIN);
+  const endOfDay = day.end;
   const freeUntil = next && next.start < endOfDay ? next.start : endOfDay;
   const gap = Math.floor((+freeUntil - +now) / MIN);
   if (next && next.start <= freeUntil && gap <= 20) {
@@ -212,10 +211,10 @@ export function startChoices(free: { start: string; end: string }[], minutes: nu
 }
 
 // Today at a glance: your events, your free stretches, and what to put in them (up to 4 suggestions).
-export function dayPlan(events: Busy[], work: Work[], now: Date, tz: string): DayPlan {
+export function dayPlan(events: Busy[], work: Work[], now: Date, tz: string, hours?: Hours | null): DayPlan {
   const today = ymdIn(now, tz);
   const spans = timedSpans(events).filter((s) => ymdIn(s.start, tz) === today);
-  const slots = freeByDay(events, now, tz, 1, 30)[0].slots;
+  const slots = freeByDay(events, now, tz, 1, 30, hours)[0].slots;
   // Counted from now, like What now? (the free stretches start at the next quarter hour, for booking).
   const q = 15 * MIN;
   const lead = slots[0] && +slots[0].start === Math.ceil(+now / q) * q ? +slots[0].start - +now : 0;
@@ -308,7 +307,7 @@ type ClashEv = Busy & { id: string; calendarId: string; plan?: string; away?: st
 // edit (`editable`), no guests, not started yet. The less important one moves (gym before a meeting); if equal, the
 // later one. Almanac's own blocks are left to the auto-planner.
 // shortcut: no free time later today → no fix; offer tomorrow if people ask for it.
-export function clashFixes<E extends ClashEv>(events: E[], editable: Set<string>, now: Date, tz: string) {
+export function clashFixes<E extends ClashEv>(events: E[], editable: Set<string>, now: Date, tz: string, hours?: Hours | null) {
   const today = ymdIn(now, tz);
   const startOf = (e: E) => +new Date(e.start);
   let busy = events.filter((e) => e.busy && !e.allDay);
@@ -326,7 +325,7 @@ export function clashFixes<E extends ClashEv>(events: E[], editable: Set<string>
       const len = +new Date(pick.end) - startOf(pick);
       const rest = busy.filter((e) => e !== pick);
       let to: Interval | null = null;
-      for (const s of freeByDay(rest, now, tz, 1, len / MIN)[0].slots) {
+      for (const s of freeByDay(rest, now, tz, 1, len / MIN, hours)[0].slots) {
         const start = Math.max(+s.start, Math.min(startOf(pick), +s.end - len));
         if (!to || Math.abs(start - startOf(pick)) < Math.abs(+to.start - startOf(pick))) to = { start: new Date(start), end: new Date(start + len) };
       }

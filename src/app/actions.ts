@@ -1,11 +1,12 @@
 "use server";
 import { cookies } from "next/headers";
+import { after } from "next/server";
 import { auth, signIn, signOut, withGmail } from "@/auth";
 import { LINK_COOKIE, makeTicket } from "@/lib/accounts";
 import { decrypt } from "@/lib/crypto";
 import { sql } from "@/lib/db";
-import { doneKeys } from "@/lib/planner";
-import { cleanProfile, EMPTY_PROFILE } from "@/lib/profile";
+import { doneKeys, me, replan } from "@/lib/planner";
+import { cleanProfile, EMPTY_PROFILE, type Hours } from "@/lib/profile";
 import { SNOOZE_CHOICES } from "@/lib/reminders";
 import { cleanRemind, type TaskRemind } from "@/lib/task-remind";
 import { cleanTiles } from "@/lib/tiles";
@@ -132,8 +133,18 @@ export async function setAlertStages(s: unknown) {
 export async function saveProfile(raw: unknown) {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not signed in");
+  const id = session.user.id;
   const p = raw === null ? EMPTY_PROFILE : cleanProfile(raw);
-  await sql`update users set profile = ${sql.json(p)} where id = ${session.user.id}`;
+  const [old] = await sql<{ hours: Hours | null }[]>`select profile->'hours' as hours from users where id = ${id}`;
+  await sql`update users set profile = ${sql.json(p)} where id = ${id}`;
+  // New hours: Almanac's blocks now outside them move, after the reply (it talks to Google).
+  // shortcut: skipped if a plan run is already going for this user; then they stay until something else moves them.
+  if (JSON.stringify(old?.hours ?? null) !== JSON.stringify(p.hours ?? null)) {
+    after(async () => {
+      const u = await me(id);
+      if (u) await replan(u, { refit: true }).catch((e) => console.error("Refit to new hours:", e));
+    });
+  }
   return p;
 }
 

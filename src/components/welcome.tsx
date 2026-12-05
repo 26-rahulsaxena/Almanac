@@ -2,15 +2,25 @@
 import { motion } from "motion/react";
 import { useState } from "react";
 import { saveProfile } from "@/app/actions";
-import { FOCUS, isRole, ROLES, type Profile } from "@/lib/profile";
+import { DEFAULT_HOURS, FOCUS, isRole, ROLES, type Profile } from "@/lib/profile";
+import { hourLabel } from "@/lib/task-remind";
 import { Modal } from "./coach";
 import { enablePush, PUSH_HELP, usePushState } from "./notify-settings";
+import { Select } from "./select";
 import { HowItWorks } from "./tour";
 
 // The first time it's kept short: how it works, your role, what matters most (already picked for the role),
-// reminders on this device. From Settings it's "About you": role, title, what matters most, anything else.
-const FIRST = ["how", "role", "focus", "alerts"] as const;
-const EDIT = ["role", "title", "focus", "note"] as const;
+// when your day runs, reminders on this device. From Settings it's "About you": role, title, what matters most,
+// your hours, anything else.
+const FIRST = ["how", "role", "focus", "hours", "alerts"] as const;
+const EDIT = ["role", "title", "focus", "hours", "note"] as const;
+const FROM = Array.from({ length: 24 }, (_, h): [string, string] => [String(h), hourLabel(h)]);
+// Until: any hour after the start, past midnight into the next day too (night shifts).
+const until = (from: number) =>
+  Array.from({ length: 24 }, (_, i): [string, string] => {
+    const h = from + 1 + i;
+    return [String(h), h > 24 ? `${hourLabel(h - 24)} next day` : hourLabel(h)];
+  });
 
 // Shown once after the first sign-in (skipping counts as answered) and again from Settings to edit.
 export function Welcome({ initial, first, onDone }: { initial: Profile; first: boolean; onDone: (p: Profile) => void }) {
@@ -26,7 +36,7 @@ export function Welcome({ initial, first, onDone }: { initial: Profile; first: b
     setBusy(true);
     setError(null);
     try {
-      onDone(await saveProfile(skip ? null : p));
+      onDone(await saveProfile(skip ? null : { ...p, hours: p.hours ?? DEFAULT_HOURS }));
     } catch {
       setError("Couldn't save. Try again.");
       setBusy(false);
@@ -49,10 +59,14 @@ export function Welcome({ initial, first, onDone }: { initial: Profile; first: b
     setOther(true);
     setP((x) => (isRole(x.role) ? { ...x, role: "", focus: [] } : x));
   }
+  const [from, to] = p.hours ?? DEFAULT_HOURS;
+  // A new start keeps the end if it still comes after it, else keeps the day's length.
+  const setFrom = (f: number) => setP({ ...p, hours: [f, to > f && to <= f + 24 ? to : f + (to - from)] });
   const toggle = (f: string) => setP((x) => ({ ...x, focus: x.focus.includes(f) ? x.focus.filter((y) => y !== f) : [...x.focus, f] }));
 
   const chip = (on: boolean) =>
     `rounded-full border px-3 py-1.5 text-sm transition ${on ? "border-ink bg-ink text-surface" : "border-line hover:border-ink/40"}`;
+  const pick = "rounded-xl border border-line px-3 py-2 hover:border-ink/40";
   const input = "mt-3 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-sm outline-none focus:border-ink/40";
   const last = step === steps.length - 1;
 
@@ -119,6 +133,18 @@ export function Welcome({ initial, first, onDone }: { initial: Profile; first: b
                   {f}
                 </button>
               ))}
+            </div>
+          </fieldset>
+        )}
+        {at === "hours" && (
+          <fieldset>
+            <legend className="font-serif text-xl">When does your day usually run?</legend>
+            <p className="mt-1 text-sm text-muted">Your calendar opens at the start and dims the hours outside it. Almanac plans your to-dos inside it.</p>
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+              From
+              <Select aria-label="Day starts at" value={String(from)} onChange={(v) => setFrom(+v)} options={FROM} className={pick} />
+              until
+              <Select aria-label="Day ends at" value={String(to)} onChange={(v) => setP({ ...p, hours: [from, +v] })} options={until(from)} className={pick} />
             </div>
           </fieldset>
         )}

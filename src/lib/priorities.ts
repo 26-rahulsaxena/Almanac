@@ -5,6 +5,7 @@ import { aiRatings, type RateItem, type Rating } from "./ai-priority";
 import { importantPeople, personFinder } from "./people";
 import { freeByDay, freeMinutesBefore } from "./plan";
 import { byPriority, effective, isTracked, knownTitle, NEAR_DAYS, SEVERITIES, squeeze, suggest, timeLeft, titleKey, up, WINDOW_DAYS, type Category, type Severity, type Status } from "./priority";
+import type { Hours } from "./profile";
 import { midnightIn } from "./reminders";
 import { length } from "./time";
 import { titleKinds } from "./title-kinds";
@@ -95,7 +96,7 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
     sql<MailTodo[]>`
       select id, title, minutes, due_at, sender, sender_email, mail_link, task_id, calendar_id, event_id, sender_group, checklist from todos
       where user_id = ${userId} and not done and mail_link is not null and due_at < ${until}`,
-    sql<{ priority_order: string[] }[]>`select priority_order from users where id = ${userId}`,
+    sql<{ priority_order: string[]; hours: Hours | null }[]>`select priority_order, profile->'hours' as hours from users where id = ${userId}`,
     importantPeople(userId),
   ]);
   // Titles the rules' words can't read ("Maths ka paper"): the AI says what they are, once per title (title-kinds.ts).
@@ -105,7 +106,7 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
   });
   // Free waking time before each due date, against the work still to do for it: prep the AI said a deadline needs,
   // less prep blocks already booked for it; an email to-do's own time, unless it's booked.
-  const free = freeByDay(events, now, timeZone, days + 1, 15);
+  const free = freeByDay(events, now, timeZone, days + 1, 15, mine?.hours);
   const booked = new Map<string, number>();
   for (const e of events) {
     if (e.prep && !e.allDay && +new Date(e.end) > +now) booked.set(e.prep, (booked.get(e.prep) ?? 0) + (+new Date(e.end) - Math.max(+new Date(e.start), +now)) / 60_000);

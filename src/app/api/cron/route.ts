@@ -2,7 +2,8 @@ import { healthCheck, sql } from "@/lib/db";
 import { listCalendars, listEvents, type Ev } from "@/lib/calendar";
 import { ReauthError } from "@/lib/google";
 import { scanAll } from "@/lib/mail";
-import { doneKeys, morningCheck, replan } from "@/lib/planner";
+import { doneKeys, morningCheck, replan, type User } from "@/lib/planner";
+import type { Hours } from "@/lib/profile";
 import { dayPlanText, riskText, workloadText } from "@/lib/coach";
 import { coachToday, coachWeek } from "@/lib/coach-data";
 import { checkinText, loadPriorities, TODO } from "@/lib/priorities";
@@ -232,15 +233,16 @@ async function emailTaskReminders() {
 // Once a day after 8 am (user's time), today's plan: "Today: 4 events, first 9:00 am · 3 h free" ·
 // "2:40 pm → Finance assignment". On Sunday evenings, also a pointer to the week in review.
 async function morningDigest(userId: string, timeZone: string, hidden: string[], now: Date) {
-  const u = { id: userId, timezone: timeZone, hidden_calendars: hidden };
+  const u: User = { id: userId, timezone: timeZone, hidden_calendars: hidden };
   let sent = 0;
-  const [claim] = await sql<{ id: string }[]>`
+  const [claim] = await sql<{ id: string; hours: Hours | null }[]>`
     update users set last_digest_on = (now() at time zone ${timeZone})::date
     where id = ${userId}
       and extract(hour from now() at time zone ${timeZone}) >= ${DIGEST_HOUR}
       and (last_digest_on is null or last_digest_on < (now() at time zone ${timeZone})::date)
-    returning id`;
+    returning id, profile->'hours' as hours`;
   if (claim) {
+    u.hours = claim.hours;
     const { today, risks, load } = await coachToday(u, now);
     if (today.count || today.blocks.length) {
       await sendPush(userId, { kind: "digest", ...dayPlanText(today, timeZone) });

@@ -43,10 +43,10 @@ export async function coachToday(u: User, now = new Date()) {
   const { events, priorities, todos, prepped } = await gather(u, now);
   const work = workList(todos, priorities, now, u.timezone, prepped);
   return {
-    now: whatNow(events, work, now, u.timezone),
-    today: dayPlan(events, work, now, u.timezone),
-    risks: prepStates(events, priorities, prepped, now, u.timezone).filter((s) => s.level !== "ok"),
-    load: workload(events, todos, priorities, prepped, now, u.timezone, NEAR_DAYS),
+    now: whatNow(events, work, now, u.timezone, u.hours),
+    today: dayPlan(events, work, now, u.timezone, u.hours),
+    risks: prepStates(events, priorities, prepped, now, u.timezone, u.hours).filter((s) => s.level !== "ok"),
+    load: workload(events, todos, priorities, prepped, now, u.timezone, NEAR_DAYS, u.hours),
   };
 }
 
@@ -63,7 +63,7 @@ export async function bookPrep(u: User, key: string, now = new Date()) {
   const [{ events, priorities, prepped }, calendars] = await Promise.all([gather(u, now), listCalendars(u.id)]);
   const p = priorities.find((d) => d.key === key && d.category === "deadline" && d.status !== "done");
   if (!p) throw new InvalidInput("That deadline isn't open any more.");
-  const slots = fitPrep(events, p, prepped.get(key) ?? 0, now, u.timezone);
+  const slots = fitPrep(events, p, prepped.get(key) ?? 0, now, u.timezone, u.hours);
   if (!slots.length) throw new InvalidInput("There's no free time left before it.");
   for (const s of slots) await bookBlock(u, calendars, { title: `Prepare for ${p.title}`, start: s.start, end: s.end, reminderMinutes: 10, prep: key });
   return slots.length;
@@ -110,7 +110,7 @@ async function weekNote(u: User, r: WeekReview, now: Date) {
 
   const { events, priorities, prepped } = await gather(u, now);
   const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: u.timezone, weekday: "long", hour: "numeric", minute: "2-digit" });
-  const coming = prepStates(events, priorities, prepped, now, u.timezone).map((s) => `"${s.title}" due ${when(s.due)}: ${length(s.left)} of prep still to book, ${length(s.free)} free before it`);
+  const coming = prepStates(events, priorities, prepped, now, u.timezone, u.hours).map((s) => `"${s.title}" due ${when(s.due)}: ${length(s.left)} of prep still to book, ${length(s.free)} free before it`);
   const facts = [
     `Time in events: ${length(r.totalMinutes)}${r.byCategory.length ? ` (${r.byCategory.map((c) => `${c.label.toLowerCase()} ${length(c.minutes)}`).join(", ")})` : ""}`,
     `Deadlines this week: ${r.deadlines.met} of ${r.deadlines.total} marked done${r.unmarked.length ? `; not marked done: ${r.unmarked.join(", ")}` : ""}`,

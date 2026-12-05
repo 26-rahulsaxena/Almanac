@@ -21,6 +21,9 @@ describe("what now", () => {
 
   test("late at night → rest", () => {
     expect(whatNow([], [work("Essay", 60)], at("2026-11-04T23:10"), IST).state).toBe("late");
+    // Your own hours: a night shift is still working at 11 pm, free until 5 am; 9 am is its rest time.
+    expect(whatNow([], [work("Essay", 60)], at("2026-11-04T23:10"), IST, [21, 29]).detail).toBe("You have 5 h 50 min free today, until 5:00 am.");
+    expect(whatNow([], [work("Essay", 60)], at("2026-11-05T09:00"), IST, [21, 29]).state).toBe("late");
   });
 
   test("free → the most important thing first, booked for as long as there's time", () => {

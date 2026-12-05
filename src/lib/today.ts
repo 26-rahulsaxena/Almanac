@@ -82,7 +82,7 @@ export async function todayCounts(u: User, tiles: TileKey[] = DEFAULT_TILES, now
     on("meetings") ? upcoming(u, now, 7).then((w) => w.events.filter(isMeeting)) : [],
   ]);
   const out: TodayCounts = { ...count(events, todos, day, from, to), found: found.length, ...replies };
-  if (on("free")) out.free = Math.round(freeMinutesBefore(freeByDay(events, now, u.timezone, 1, 15), to));
+  if (on("free")) out.free = Math.round(freeMinutesBefore(freeByDay(events, now, u.timezone, 1, 15, u.hours), to));
   if (on("free") || on("booked")) {
     // Today's busy events as minutes after midnight, for the day bar (overlaps are just drawn over each other).
     const min = (t: number) => Math.round((Math.min(Math.max(t, +from), +to) - +from) / 60_000);

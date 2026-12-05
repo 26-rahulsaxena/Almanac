@@ -2,7 +2,7 @@
 // have to move because something else now sits there. Pure (no Google, no database), so it's tested; planner.ts
 // feeds it and carries out the result. Only blocks Almanac booked ever move; your other events are fixed.
 
-import { ymdIn } from "./plan";
+import { dayWindow, ymdIn } from "./plan";
 import { shiftDate } from "./recurrence";
 import { midnightIn } from "./reminders";
 import { freeSlots, type Interval } from "./time";
@@ -25,7 +25,10 @@ const asEvents = (spans: Interval[]) => spans.map((s) => ({ start: s.start.toISO
 const weekOf = (day: string) => shiftDate(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7)); // its Monday
 
 // busy: your own events (timed, not Almanac's blocks). Plans the next `days` days, from today in your time zone.
-export function autoPlan(busy: Interval[], todos: PlanTodo[], routines: PlanRoutine[], now: Date, timeZone: string, days = 7): Plan {
+// myDay: the hours your day runs (About you; past 24 is the next morning), where to-dos and "any time" habits go.
+// refit: those hours just changed, so future blocks outside them move as well (not on every run, so a block you
+// moved yourself to a late hour stays there).
+export function autoPlan(busy: Interval[], todos: PlanTodo[], routines: PlanRoutine[], now: Date, timeZone: string, days = 7, myDay = TIMES_OF_DAY.any, refit = false): Plan {
   const q = 15 * MIN;
   const earliest = new Date(Math.ceil((+now + 15 * MIN) / q) * q); // never book something to start this very minute
   const today = ymdIn(now, timeZone);
@@ -35,6 +38,11 @@ export function autoPlan(busy: Interval[], todos: PlanTodo[], routines: PlanRout
   const plan: Plan = { placements: [], unplaced: [] };
   // A future block clashes with your events, or with one of Almanac's blocks already kept (e.g. after a to-do was made longer).
   const clashes = (b: Interval) => b.start >= now && taken.some((x) => overlaps(b, x));
+  const misfit = (b: Interval) => {
+    if (!refit || b.start < now) return false;
+    const w = dayWindow(b.start, timeZone, myDay);
+    return !w || b.end > w.end;
+  };
 
   // The first free stretch of `minutes` on one of `dayList`, inside the hours of `hours`, from `from` and ending by `by`.
   function find(minutes: number, dayList: string[], hours: [number, number], from: Date, by: Date) {
@@ -60,7 +68,7 @@ export function autoPlan(busy: Interval[], todos: PlanTodo[], routines: PlanRout
   const toPlace: PlanTodo[] = [];
   for (const t of todos) {
     const late = t.block && t.due && t.due > now && t.block.end > t.due && t.block.start >= now;
-    if (t.block && !t.move && !clashes(t.block) && !late) {
+    if (t.block && !t.move && !clashes(t.block) && !late && !misfit(t.block)) {
       taken.push(t.block);
       markGroup(t, t.block);
     } else toPlace.push(t);
@@ -72,7 +80,7 @@ export function autoPlan(busy: Interval[], todos: PlanTodo[], routines: PlanRout
     const from = t.notBefore && t.notBefore > earliest ? t.notBefore : earliest;
     // Parts of a split task go on different days.
     const used = t.group ? groupDays.get(t.group) : undefined;
-    const to = find(t.minutes, used ? horizon.filter((d) => !used.has(d)) : horizon, TIMES_OF_DAY.any, from, by);
+    const to = find(t.minutes, used ? horizon.filter((d) => !used.has(d)) : horizon, myDay, from, by);
     if (to) {
       taken.push(to);
       markGroup(t, to);
@@ -85,7 +93,7 @@ export function autoPlan(busy: Interval[], todos: PlanTodo[], routines: PlanRout
     const kept: Interval[] = [];
     const moving: Interval[] = [];
     for (const b of r.blocks) {
-      if (clashes(b)) moving.push(b);
+      if (clashes(b) || (r.timeOfDay === "any" && misfit(b))) moving.push(b);
       else {
         kept.push(b);
         taken.push(b);
@@ -100,7 +108,7 @@ export function autoPlan(busy: Interval[], todos: PlanTodo[], routines: PlanRout
       const fromQueue = moving.filter((b) => weekOf(ymdIn(b.start, timeZone)) === week);
       const used = new Set<string>();
       const place = (day: string, from: Interval | null) => {
-        const to = find(r.minutes, [day], TIMES_OF_DAY[r.timeOfDay], earliest, lastDayEnd);
+        const to = find(r.minutes, [day], r.timeOfDay === "any" ? myDay : TIMES_OF_DAY[r.timeOfDay], earliest, lastDayEnd);
         if (!to) return false;
         taken.push(to);
         used.add(day);

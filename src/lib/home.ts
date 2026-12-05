@@ -9,6 +9,7 @@ import type { Ev } from "./calendar";
 import { waitingFinds, type MailFind } from "./mail";
 import { pickSlot, ymdIn } from "./plan";
 import { listSuggestions, type Suggestion, type User } from "./planner";
+import type { Hours } from "./profile";
 import type { Priority } from "./priorities";
 import { SEVERITIES, type Severity } from "./priority";
 import { midnightIn } from "./reminders";
@@ -44,7 +45,7 @@ const iso = (d: Date) => d.toISOString();
 const span = (s: Date, e: Date) => ({ start: iso(s), end: iso(e) });
 
 // Pure: the list, grouped. Undated to-dos aren't on Home (they're in To-do); nothing past this month is either.
-export function buildActions(i: Input, now: Date, tz: string): Record<Group, ActionItem[]> {
+export function buildActions(i: Input, now: Date, tz: string, hours?: Hours | null): Record<Group, ActionItem[]> {
   const tonight = midnightIn(ymdIn(new Date(+midnightIn(ymdIn(now, tz), tz) + 36 * 3_600_000), tz), tz);
   const groupOf = (when: Date): Group | null =>
     +when < +now ? "overdue" : +when < +tonight ? "today" : +when < +tonight + 7 * DAY ? "week" : +when < +tonight + 31 * DAY ? "month" : null;
@@ -58,7 +59,7 @@ export function buildActions(i: Input, now: Date, tz: string): Record<Group, Act
     const due = new Date(t.due_at);
     const s = forTodo.get(t.id);
     // Unbooked: the planner's suggested time, else the first free time that finishes before it's due (this week).
-    const slot = t.event_id ? null : s ? { start: s.to_start, end: s.to_end } : +due > +now ? pickSlot(i.events, now, tz, t.minutes, due) : null;
+    const slot = t.event_id ? null : s ? { start: s.to_start, end: s.to_end } : +due > +now ? pickSlot(i.events, now, tz, t.minutes, due, hours) : null;
     items.push({
       key: `todo:${t.id}`,
       source: "todo",
@@ -135,6 +136,6 @@ export function buildActions(i: Input, now: Date, tz: string): Record<Group, Act
 
 export async function homeActions(u: User, now = new Date()) {
   const [{ events, priorities, todos, prepped }, finds, suggestions] = await Promise.all([gather(u, now), waitingFinds(u.id), listSuggestions(u.id)]);
-  const risks = prepStates(events, priorities, prepped, now, u.timezone).filter((s) => s.level !== "ok");
-  return buildActions({ todos, priorities, risks, finds, suggestions, events }, now, u.timezone);
+  const risks = prepStates(events, priorities, prepped, now, u.timezone, u.hours).filter((s) => s.level !== "ok");
+  return buildActions({ todos, priorities, risks, finds, suggestions, events }, now, u.timezone, u.hours);
 }

@@ -11,11 +11,13 @@ import { ensureState } from "./priorities";
 import { shiftDate } from "./recurrence";
 import { midnightIn } from "./reminders";
 import type { Interval } from "./time";
+import { cleanProfile, type Hours } from "./profile";
 import { InvalidInput } from "./validate";
 
 const DAY = 86_400_000;
 
-export type User = { id: string; timezone: string; hidden_calendars: string[] };
+// hours: your day (About you), when set; free time, What now? and planning go by it.
+export type User = { id: string; timezone: string; hidden_calendars: string[]; hours?: Hours | null };
 
 export type Todo = {
   id: string;
@@ -40,7 +42,7 @@ export async function me(id: string | undefined): Promise<User | null> {
   // The calendars of accounts switched off in the ☰ menu count as hidden too, so everything built on this user
   // (Home, priorities, the assistant…) leaves them out. The background job reads users itself, so it still covers all.
   const [u] = await sql<User[]>`
-    select id, timezone, hidden_calendars || array(
+    select id, timezone, profile->'hours' as hours, hidden_calendars || array(
       select c.calendar_id from account_calendars c
       where c.user_id = users.id and cardinality(users.active_accounts) > 0 and not (c.account_id = any(users.active_accounts))
     ) as hidden_calendars
@@ -135,7 +137,7 @@ export async function scheduleTodo(u: User, todoId: string, start?: Date) {
   const { calendars, events } = await upcoming(u, now, 7, true);
   const slot = start
     ? { start, end: new Date(+start + t.minutes * 60_000) }
-    : pickSlot(events, now, u.timezone, t.minutes, t.due_at);
+    : pickSlot(events, now, u.timezone, t.minutes, t.due_at, u.hours);
   if (!slot) throw new InvalidInput(t.due_at ? "No free time before it's due. Book a time yourself." : "No free time in the next 7 days.");
   const where = await bookBlock(u, calendars, {
     title: t.title,
@@ -156,7 +158,8 @@ export type Replan = { booked: string[]; moved: string[]; unplaced: string[]; su
 // something else now overlaps moved out of the way. rollover: also unfinished to-dos whose time has passed, to
 // tomorrow or later. In "ask" mode (the default) these only become suggestions you approve; in "auto" mode they're
 // carried out in Google. Returns what changed or was suggested, in words; null if a run for this user is going.
-export async function replan(u: User, opts: { rollover?: boolean } = {}): Promise<Replan | null> {
+// refit: your hours just changed, so Almanac's future blocks outside them move too.
+export async function replan(u: User, opts: { rollover?: boolean; refit?: boolean } = {}): Promise<Replan | null> {
   // One run per user at a time (the minute job and a click can overlap). Marked on the user row rather than with a
   // lock that keeps a database connection open for the whole run: connections are scarce (see db.ts). The mark
   // expires by itself in 2 minutes in case a run dies halfway.
@@ -165,13 +168,13 @@ export async function replan(u: User, opts: { rollover?: boolean } = {}): Promis
     where id = ${u.id} and (planning_until is null or planning_until < now()) returning id`;
   if (!claim) return null;
   try {
-    return await planNow(u, !!opts.rollover);
+    return await planNow(u, !!opts.rollover, !!opts.refit);
   } finally {
     await sql`update users set planning_until = null where id = ${u.id}`;
   }
 }
 
-async function planNow(u: User, rollover: boolean): Promise<Replan> {
+async function planNow(u: User, rollover: boolean, refit: boolean): Promise<Replan> {
   const tz = u.timezone;
   const now = new Date();
   const today = ymdIn(now, tz);
@@ -179,10 +182,11 @@ async function planNow(u: User, rollover: boolean): Promise<Replan> {
   const monday = shiftDate(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7));
   const from = midnightIn(monday, tz);
   const to = midnightIn(shiftDate(today, 8), tz);
-  const [{ calendars, events }, todos, routines] = await Promise.all([
+  const [{ calendars, events }, todos, routines, [me]] = await Promise.all([
     upcoming(u, from, Math.round((+to - +from) / DAY)),
     sql<Todo[]>`select * from todos where user_id = ${u.id} and not done and (auto or event_id is not null)`,
     sql<Routine[]>`select id, title, minutes, per_week, time_of_day from routines where user_id = ${u.id}`,
+    sql<{ profile: unknown }[]>`select profile from users where id = ${u.id}`,
   ]);
 
   const key = (calendarId: string | null, id: string | null) => `${calendarId}/${id}`;
@@ -233,7 +237,7 @@ async function planNow(u: User, rollover: boolean): Promise<Replan> {
       }),
   }));
 
-  const plan = autoPlan(busy, planTodos, planRoutines, now, tz);
+  const plan = autoPlan(busy, planTodos, planRoutines, now, tz, 7, cleanProfile(me?.profile).hours, refit);
   const titleOf = (kind: "todo" | "routine", id: string) => (kind === "todo" ? todos.find((t) => t.id === id) : routines.find((r) => r.id === id))?.title ?? "";
   const changes: Change[] = plan.placements.map((p) => {
     const e = p.from ? blockOf.get(p.from) : undefined;
@@ -363,7 +367,7 @@ export async function approveSuggestion(u: User, id: string) {
 export async function morningCheck(u: User, now = new Date()) {
   const { calendars, events } = await upcoming(u, midnightIn(ymdIn(now, u.timezone), u.timezone), 1, true);
   const editable = new Set(calendars.filter((c) => c.canEdit).map((c) => c.id));
-  const fixes: Change[] = clashFixes(events, editable, now, u.timezone).map(({ event: e, to }) => ({
+  const fixes: Change[] = clashFixes(events, editable, now, u.timezone, u.hours).map(({ event: e, to }) => ({
     key: `event:${e.calendarId}/${e.id}|${+to.start}`,
     kind: "event",
     item_id: null,

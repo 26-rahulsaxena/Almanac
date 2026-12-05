@@ -1482,6 +1482,7 @@ export function CalendarApp({
                         todoDrag={todoDrag}
                         onTodoDrop={dropTodo}
                         hideHead={mounted && view === "day"}
+                        hours={profileNow?.hours}
                       />
                     )}
                   </motion.div>

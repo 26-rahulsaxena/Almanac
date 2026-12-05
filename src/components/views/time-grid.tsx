@@ -2,6 +2,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { Ev } from "@/lib/calendar";
+import { offHours, type Hours } from "@/lib/profile";
 import type { Severity } from "@/lib/priority";
 import { SEVERITY_LABEL, sevColor } from "../priorities-panel";
 import {
@@ -55,6 +56,7 @@ type Props = {
   todoDrag?: TodoDrag | null;
   onTodoDrop?: (start: Date | null) => void;
   hideHead?: boolean; // the day view shows the days in their own strip above
+  hours?: Hours; // the user's day (About you): opens there and dims the hours outside it
 };
 
 const minutesInto = (d: Date) => d.getHours() * 60 + d.getMinutes();
@@ -72,7 +74,7 @@ const at = (day: Date, minutes: number) => {
 
 // Day view (1 column) and week view (7 columns). Events can be dragged to a new time or day, and stretched from
 // their bottom edge; to-dos can be dropped in from the menu. On touch screens, press and hold to pick up.
-export function TimeGrid({ days, events, color, severityOf, now, onPickDay, onOpen, onBook, canDrag, onMove, todoDrag, onTodoDrop, hideHead }: Props) {
+export function TimeGrid({ days, events, color, severityOf, now, onPickDay, onOpen, onBook, canDrag, onMove, todoDrag, onTodoDrop, hideHead, hours }: Props) {
   const cols = `3.5rem repeat(${days.length}, minmax(0, 1fr))`;
   const today = +startOfDay(now);
   const allDay = events.filter((e) => e.allDay);
@@ -82,12 +84,18 @@ export function TimeGrid({ days, events, color, severityOf, now, onPickDay, onOp
   const [drag, setDrag] = useState<Drag | null>(null);
   const justDragged = useRef(false);
 
-  // Open scrolled to an hour before now when today is visible, else 7 am.
+  const off = hours ? offHours(hours) : [];
+  const shade = (a: number, b: number) => `linear-gradient(to bottom, transparent ${a * HOUR}px, color-mix(in srgb, var(--ink) 6%, transparent) ${a * HOUR}px ${b * HOUR}px, transparent ${b * HOUR}px)`;
+  const columnBg = [hourLines, ...off.map(([a, b]) => shade(a, b))].join(", ");
+
+  // Open scrolled to an hour before now when today is visible and it's within your day, else at your day's start (7 am if not set).
   const scrollOnce = (el: HTMLDivElement | null) => {
     scroller.current = el;
     if (!el || el.dataset.scrolled) return;
     el.dataset.scrolled = "1";
-    el.scrollTop = (days.some((d) => +d === today) ? Math.max(0, now.getHours() - 1) : 7) * HOUR;
+    const h = now.getHours();
+    const nowInDay = off.every(([a, b]) => h < a || h >= b);
+    el.scrollTop = (days.some((d) => +d === today) && nowInDay ? Math.max(0, h - 1) : (hours?.[0] ?? 7)) * HOUR;
   };
 
   // Where a drag would land for the pointer at (x, y).
@@ -277,6 +285,7 @@ export function TimeGrid({ days, events, color, severityOf, now, onPickDay, onOp
               }}
               day={d}
               index={i}
+              bg={columnBg}
               events={timed.filter((e) => overlapsDay(e, d))}
               color={color}
               severityOf={severityOf}
@@ -292,8 +301,8 @@ export function TimeGrid({ days, events, color, severityOf, now, onPickDay, onOp
             />
           ))}
         </div>
-        {/* Phones: the lines carry on past midnight under the bottom bar, so the day's last hours scroll clear of it. */}
-        <div className="grid h-40 lg:hidden" style={{ gridTemplateColumns: cols }} aria-hidden>
+        {/* The lines carry on past midnight under the bottom bar (phones) and the + and Ask buttons, so the day's last hours scroll clear of them. */}
+        <div className="grid h-40 lg:h-20" style={{ gridTemplateColumns: cols }} aria-hidden>
           <div className="relative">
             <span className="absolute right-2 top-0 -translate-y-1/2 font-mono text-[10px] text-muted">12 am</span>
           </div>
@@ -328,6 +337,7 @@ type ColumnProps = Omit<Props, "days" | "onPickDay" | "onMove" | "todoDrag" | "o
   index: number;
   colRef: (el: HTMLDivElement | null) => void;
   pickUp: (pe: React.PointerEvent, e: Ev, kind: "move" | "resize", dayIndex: number) => void;
+  bg: string;
   drag: Drag | null;
 };
 
@@ -345,7 +355,7 @@ function Flag({ severity }: { severity?: Severity }) {
   );
 }
 
-function DayColumn({ day, index, colRef, events, color, severityOf, now, onOpen, onBook, canDrag, pickUp, drag }: ColumnProps) {
+function DayColumn({ day, index, colRef, events, color, severityOf, now, onOpen, onBook, canDrag, pickUp, drag, bg }: ColumnProps) {
   const dayStart = startOfDay(day);
   const dayEnd = addDays(dayStart, 1);
   const y = (d: Date) => ((+d - +dayStart) / 3_600_000) * HOUR;
@@ -356,7 +366,7 @@ function DayColumn({ day, index, colRef, events, color, severityOf, now, onOpen,
   const preview = drag?.at?.day === index ? drag.at : null;
 
   return (
-    <div ref={colRef} className="relative border-l border-line" style={{ backgroundImage: hourLines }}>
+    <div ref={colRef} className="relative border-l border-line" style={{ backgroundImage: bg }}>
       {onBook &&
         free.map((s) => (
           <button

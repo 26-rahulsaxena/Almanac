@@ -98,12 +98,12 @@
   backdrop-filter: blur(24px) saturate(1.9);
   box-shadow: inset 0 1px 0 var(--edge), inset 0 0 0 1px rgb(255 255 255 / 0.25), 0 12px 32px -14px var(--panel-shadow);
 }
-/* The wallpaper, larger than the screen so its slow drift never shows an edge. */
+/* The wallpaper. It holds still: moving it under the frosted panels made every panel re-blur on every frame. */
 .ember body::before,
 .sky body::before {
   content: "";
   position: fixed;
-  inset: -20%;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
   background:
@@ -112,7 +112,6 @@
     radial-gradient(36% 46% at 92% 8%, rgb(130 80 120 / 0.38), transparent 70%),
     radial-gradient(40% 42% at 6% 92%, rgb(90 70 110 / 0.38), transparent 70%),
     radial-gradient(70% 70% at 50% 50%, #2a2529, #141215);
-  animation: ember-drift 40s ease-in-out infinite alternate;
 }
 .ember:not(.dark) body::before {
   background:
@@ -121,10 +120,6 @@
     radial-gradient(36% 46% at 92% 8%, rgb(240 168 212 / 0.55), transparent 70%),
     radial-gradient(40% 42% at 6% 92%, rgb(182 168 242 / 0.55), transparent 70%),
     radial-gradient(70% 70% at 50% 50%, #fdf9f7, #ede2e8);
-}
-/* Only a slide: scaling or turning this oversized layer made the theme switch's snapshot freeze the page. */
-@keyframes ember-drift {
-  to { transform: translate3d(5%, -4%, 0); }
 }
 /* Panels and cards are frosted; sticky bars a thinner frost (they already blur what's under them). */
 .ember .bg-surface,
@@ -138,6 +133,12 @@
   background-color: var(--chrome);
   -webkit-backdrop-filter: blur(24px) saturate(1.6);
   backdrop-filter: blur(24px) saturate(1.6);
+}
+/* Glass inside glass (tiles in a box, buttons in the header) isn't frosted again: it already sits on frost, and each
+   nested blur is another full pass the browser redoes on every scroll frame, which made these looks flicker and lag. */
+:is(.ember, .sky) :is(.bg-surface, [class*="bg-paper/"]) :is(.bg-surface, [class*="bg-paper/"]) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Sky (Settings → Look → Sky; the .sky class on <html>): Ember's glass, over a glow in the colours of Home's sky
@@ -206,7 +207,7 @@
 .ember:not(.dark) .greet-name {
   background-image: linear-gradient(100deg, oklch(0.55 0.19 var(--ember-hue, 44)), oklch(0.66 0.15 calc(var(--ember-hue, 44) + 18)));
 }
-/* "Reduce transparency": solid panels, no blur. "Reduce motion": the wallpaper stays still. */
+/* "Reduce transparency": solid panels, no blur. */
 @media (prefers-reduced-transparency: reduce) {
   .ember { --surface: #2a2529; --chrome: #1d1a1e; }
   .ember:not(.dark) { --surface: #fffcfa; --chrome: #f7f2ef; }
@@ -214,9 +215,6 @@
   .sky:not(.dark) { --surface: #f8faff; --chrome: #eef2f8; }
   .ember .bg-surface, .ember:not(.dark) .bg-surface, .ember [class*="bg-paper/"],
   .sky .bg-surface, .sky:not(.dark) .bg-surface, .sky [class*="bg-paper/"] { -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ember body::before, .sky body::before { animation: none; }
 }
 
 @theme inline {

@@ -224,10 +224,7 @@ export function HomeScene({ greeting }: { greeting: ReactNode }) {
       if (!m) return;
       const right = new DOMPoint(box.getBoundingClientRect().right, 0).matrixTransform(m).x;
       const left = new DOMPoint(0, 0).matrixTransform(m).x;
-      // Below the top bar, or on phones below the greeting (it sits at the top of the picture there).
-      const at = box.getBoundingClientRect();
-      const hello = box.querySelector("h1")?.getBoundingClientRect();
-      const under = hello && hello.top < at.top + at.height / 2 ? hello.bottom : (document.querySelector("header")?.getBoundingClientRect().bottom ?? 0);
+      const under = document.querySelector("header")?.offsetHeight ?? 0;
       const top = new DOMPoint(0, under + 48).matrixTransform(m).y;
       box.style.setProperty("--desk-x", `${Math.min(0, right - 1200)}px`);
       box.style.setProperty("--arc-h", `${Math.max(60, 250 - top)}px`);
@@ -235,12 +232,13 @@ export function HomeScene({ greeting }: { greeting: ReactNode }) {
       box.style.setProperty("--arc-w", `${Math.max(0, right - left - 160)}px`);
     };
     place();
+    // Home slides in as it opens (a transform the observer below can't see), so measure again once it has settled.
+    const settled = setTimeout(place, 800);
     const watch = new ResizeObserver(place);
     watch.observe(box);
-    const hello = box.querySelector("h1");
-    if (hello) watch.observe(hello); // it changes size as its words and font arrive
     addEventListener("resize", place);
     return () => {
+      clearTimeout(settled);
       watch.disconnect();
       removeEventListener("resize", place);
     };
@@ -771,8 +769,8 @@ export function HomeScene({ greeting }: { greeting: ReactNode }) {
           <path d="M889 167l57 -2" stroke="#fff" strokeOpacity=".25" strokeWidth=".8" />
         </g>
       </svg>
-      {/* The greeting: at the top on phones (the desk is lower down there), at the bottom on wide screens. */}
-      <h1 className="absolute top-4 left-4 font-serif text-2xl text-white [text-shadow:0_2px_18px_rgb(0_0_0/0.45)] lg:top-auto lg:bottom-16 lg:left-6 lg:text-4xl">
+      {/* The greeting: at the bottom of the picture, just above the cards, on phones and wide screens alike. */}
+      <h1 className="absolute bottom-16 left-4 font-serif text-2xl text-white [text-shadow:0_2px_18px_rgb(0_0_0/0.45)] lg:left-6 lg:text-4xl">
         {greeting}
       </h1>
     </div>
