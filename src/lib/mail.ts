@@ -20,8 +20,8 @@ const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const FIRST_LOOK_DAYS = 7; // when switched on, how far back it reads
 const BATCH = 8; // emails per AI question
 const LOOK_BACK_MS = 3_600_000;
-const OLDER_DAYS = 30; // "Read older emails": how far back
-const OLDER_PAGE = 16; // emails per call, two AI questions, so each call stays well inside a request's time limit
+const OLDER_MAX = 30; // "Read older emails": the latest 30 emails of each inbox
+const OLDER_PAGE = BATCH; // emails per call: one AI question, which the free AI's per-minute limit can take
 
 type MailUser = User & { email: string; plan_mode: "ask" | "auto"; since: Date | null };
 // An inbox to read. since: when it was last read (null: never, so look back a week).
@@ -102,21 +102,18 @@ async function scanUser(u: MailUser, now: Date) {
   return saved.length;
 }
 
-// older: "Read older emails" — one page of the last OLDER_DAYS (page: Gmail's token for the next one), instead of
-// what's new since the last check. next: the token for the page after, if there is one.
-async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: string }): Promise<{ saved: MailFind[]; next?: string }> {
+// older: "Read older emails" — one page of up to `max` of the latest emails, whenever sent (page: Gmail's token for
+// the next one), instead of what's new since the last check. next: the token for the page after, if there is one;
+// listed: how many emails the page had.
+async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: string; max: number }): Promise<{ saved: MailFind[]; next?: string; listed: number }> {
   // Gmail's search lists a new email only after a delay, so each check looks back an hour, skipping what's been read.
-  const since = older
-    ? new Date(+now - OLDER_DAYS * 86_400_000)
-    : inbox.since
-      ? new Date(+inbox.since - LOOK_BACK_MS)
-      : new Date(+now - FIRST_LOOK_DAYS * 86_400_000);
+  const since = inbox.since ? new Date(+inbox.since - LOOK_BACK_MS) : new Date(+now - FIRST_LOOK_DAYS * 86_400_000);
   // The Primary tab, said as "not the other tabs": some accounts don't tag mail as primary at all.
-  const q = `in:inbox -category:promotions -category:social -category:updates -category:forums -from:me after:${Math.floor(+since / 1000)}`;
-  const paging = older ? `maxResults=${OLDER_PAGE}${older.page ? `&pageToken=${encodeURIComponent(older.page)}` : ""}` : "maxResults=30";
+  const q = `in:inbox -category:promotions -category:social -category:updates -category:forums -from:me${older ? "" : ` after:${Math.floor(+since / 1000)}`}`;
+  const paging = older ? `maxResults=${Math.min(OLDER_PAGE, older.max)}${older.page ? `&pageToken=${encodeURIComponent(older.page)}` : ""}` : "maxResults=30";
   const list = await googleAs<{ messages?: { id: string }[]; nextPageToken?: string }>(inbox, `${GMAIL}/messages?${paging}&q=${encodeURIComponent(q)}`);
   const ids = (list?.messages ?? []).map((m) => m.id);
-  const done = (saved: MailFind[]) => ({ saved, next: older ? list?.nextPageToken : undefined });
+  const done = (saved: MailFind[]) => ({ saved, next: older ? list?.nextPageToken : undefined, listed: ids.length });
   if (!ids.length) return done([]);
   // shortcut: read emails are remembered by Gmail id alone, not per inbox; ids are 64-bit and in practice never repeat
   // across inboxes, so a clash would only skip one email. Key mail_seen by account too if that ever matters.
@@ -165,10 +162,11 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
   return done(saved);
 }
 
-// "Read older emails" (Settings → Planning), for someone new: the last OLDER_DAYS of each inbox that allows Gmail,
-// one page per call. at: where the last call stopped (that inbox and its next page); none: start at the first.
-// next: where to go on, or null when every inbox is done. Only what's still to come is kept, as with new mail.
-export async function readOlder(u: User, at?: { account: string; page?: string }, now = new Date()) {
+// "Read older emails" (Settings → Planning), for someone new: the latest OLDER_MAX emails of each inbox that allows
+// Gmail, one page per call. at: where the last call stopped (that inbox, its next page, and how many of it are read);
+// none: start at the first, and first fill in the links of emails found before links were kept. next: where to go
+// on, or null when every inbox is done. Only what's still to come is kept, as with new mail.
+export async function readOlder(u: User, at?: { account: string; page?: string; read?: number }, now = new Date()) {
   const [user] = await sql<{ email: string; plan_mode: "ask" | "auto" }[]>`select email, plan_mode from users where id = ${u.id}`;
   const inboxes = await sql<Inbox[]>`
     select id, is_main as main, email, null::timestamptz as since from google_accounts
@@ -177,9 +175,26 @@ export async function readOlder(u: User, at?: { account: string; page?: string }
   const i = at ? inboxes.findIndex((x) => x.id === at.account) : 0;
   const inbox = inboxes[i];
   if (!inbox) return null; // none allows Gmail (or that one stopped allowing it)
-  const { saved, next } = await scanInbox({ ...u, ...user, since: null }, inbox, now, { page: at?.page });
-  const after = next ? { account: inbox.id, page: next } : inboxes[i + 1] ? { account: inboxes[i + 1].id } : null;
+  if (!at) await fillLinks(u, inboxes);
+  const read = at?.read ?? 0;
+  const { saved, next, listed } = await scanInbox({ ...u, ...user, since: null }, inbox, now, { page: at?.page, max: OLDER_MAX - read });
+  const after = next && read + listed < OLDER_MAX ? { account: inbox.id, page: next, read: read + listed } : inboxes[i + 1] ? { account: inboxes[i + 1].id } : null;
   return { found: saved.length, next: after };
+}
+
+// Subject and links for finds still to come that were found before those were kept: read from Gmail again (no AI).
+async function fillLinks(u: User, inboxes: Inbox[]) {
+  const old = await sql<{ id: string; message_id: string; account_email: string | null; subject: string }[]>`
+    select id, message_id, account_email, subject from mail_finds
+    where user_id = ${u.id} and links = '{}' and status <> 'added' and start_at > now() limit 20`;
+  for (const f of old) {
+    const inbox = inboxes.find((x) => (f.account_email ? x.email === f.account_email : x.main));
+    if (!inbox) continue;
+    const m = await googleAs<{ payload: Part }>(inbox, `${GMAIL}/messages/${f.message_id}?format=full`).catch(() => null);
+    if (!m) continue;
+    const links = linksOf(m.payload);
+    if (links.length || !f.subject) await sql`update mail_finds set links = ${links}, subject = ${f.subject || header(m.payload, "Subject").slice(0, 200)} where id = ${f.id}`;
+  }
 }
 
 // "Fri 4:00 pm" or "due Fri 13 Nov, 11:59 pm"

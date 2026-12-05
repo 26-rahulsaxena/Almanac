@@ -6,6 +6,13 @@ import Anthropic from "@anthropic-ai/sdk";
 
 export const hasAi = () => !!(process.env.ANTHROPIC_API_KEY || process.env.AI_API_KEY);
 
+// The AI is at its limit for now; wait: seconds until it can be asked again.
+export class AiBusy extends Error {
+  constructor(public wait: number) {
+    super(`AI busy, try again in ${wait}s`);
+  }
+}
+
 export async function askJson(system: string, user: string, timeoutMs = 30_000): Promise<unknown> {
   let reply: string;
   if (process.env.ANTHROPIC_API_KEY) {
@@ -32,6 +39,11 @@ export async function askJson(system: string, user: string, timeoutMs = 30_000):
         ],
       }),
     });
+    if (res.status === 429) {
+      // The free tier's per-minute limit: it says how long to wait ("try again in 17.2s" / "in 300ms").
+      const m = /try again in ([\d.]+)(ms|s)/i.exec(await res.text());
+      throw new AiBusy(m ? Math.ceil(+m[1] / (m[2] === "ms" ? 1000 : 1)) + 1 : 20);
+    }
     if (!res.ok) throw new Error(`AI: ${res.status} ${(await res.text()).slice(0, 300)}`);
     reply = (await res.json()).choices?.[0]?.message?.content ?? "";
   }
