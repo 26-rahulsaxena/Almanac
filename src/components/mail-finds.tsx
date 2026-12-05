@@ -1,6 +1,6 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { setMailOn, setTaskRemind, type MailState } from "@/app/actions";
 import { EVERY_CHOICES, hourLabel, MAX_LISTS, PRESETS, type RemindMode, type TaskRemind } from "@/lib/task-remind";
 import type { Account } from "@/lib/accounts";
@@ -447,10 +447,12 @@ function RemindSetting({ initial, onSaved }: { initial: TaskRemind; onSaved: (r:
 
 // "Read older emails": new here, read your latest 30 emails once for what's still to come. A page at a time (each
 // call reads one page), until the server says there's no more. The free AI takes only so much a minute: when it's
-// full, wait as long as it says and ask for the same page again.
+// full, wait as long as it says and ask for the same page again. Cancel stops it (what's read so far stays read).
 function OlderMail() {
-  const [state, setState] = useState<{ busy: boolean; pages: number; found: number; done: boolean; waiting?: boolean; error?: string }>({ busy: false, pages: 0, found: 0, done: false });
+  const [state, setState] = useState<{ busy: boolean; pages: number; found: number; done: boolean; waiting?: boolean; stopped?: boolean; error?: string }>({ busy: false, pages: 0, found: 0, done: false });
+  const stop = useRef<AbortController | null>(null);
   async function run() {
+    const c = (stop.current = new AbortController());
     setState({ busy: true, pages: 0, found: 0, done: false });
     let at: object | null = {};
     let found = 0;
@@ -458,11 +460,14 @@ function OlderMail() {
     let waits = 0;
     try {
       while (at) {
-        const r: Response = await fetch("/api/mail/older", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(at) });
+        const r: Response = await fetch("/api/mail/older", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(at), signal: c.signal });
         const j: { found: number; next: object | null; error?: string; wait?: number } = await r.json().catch(() => ({}));
         if (r.status === 429 && j.error === "busy" && waits++ < 8) {
           setState({ busy: true, pages, found, done: false, waiting: true });
-          await new Promise((ok) => setTimeout(ok, Math.min(j.wait ?? 20, 60) * 1000));
+          await new Promise((ok, no) => {
+            const t = setTimeout(ok, Math.min(j.wait ?? 20, 60) * 1000);
+            c.signal.addEventListener("abort", () => (clearTimeout(t), no(c.signal.reason)), { once: true });
+          });
           continue;
         }
         waits = 0;
@@ -473,26 +478,29 @@ function OlderMail() {
         setState({ busy: !!at, pages, found, done: !at });
       }
     } catch (e) {
-      setState({ busy: false, pages, found, done: false, error: (e as Error).message });
+      setState({ busy: false, pages, found, done: false, ...(c.signal.aborted ? { stopped: true } : { error: (e as Error).message }) });
     }
   }
-  const { busy, pages, found, done, waiting, error } = state;
+  const { busy, pages, found, done, waiting, stopped, error } = state;
   return (
     <div className="mt-5 border-t border-line pt-4">
       <p className="font-medium">Read older emails</p>
       <p className="mt-1 text-xs text-muted">
         New here? Read your latest 30 emails in the Primary inbox once, to find meetings, calls and deadlines that are still to come, with their links.
       </p>
-      <button
-        type="button"
-        onClick={run}
-        disabled={busy}
-        className="mt-3 rounded-full border border-line px-4 py-2 text-sm hover:border-ink/40 disabled:opacity-60"
-      >
-        {busy ? (waiting ? "Waiting a moment for the AI…" : `Reading… ${Math.min(pages * 8, 30)} emails so far`) : done ? "Read them again" : "Read older emails"}
-      </button>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={run} disabled={busy} className="rounded-full border border-line px-4 py-2 text-sm hover:border-ink/40 disabled:opacity-60">
+          {busy ? (waiting ? "Waiting a moment for the AI…" : `Reading… ${Math.min(pages * 8, 30)} emails so far`) : done ? "Read them again" : "Read older emails"}
+        </button>
+        {busy && (
+          <button type="button" onClick={() => stop.current?.abort()} className="rounded-full px-3 py-2 text-sm text-accent underline-offset-2 hover:underline">
+            Cancel
+          </button>
+        )}
+      </div>
       <p role="status" className="mt-2 text-xs">
         {done && (found ? `Done: found ${found}. With Ask me first they're waiting in Email; with Automatic they're on your calendar.` : "Done: nothing still to come in your latest emails.")}
+        {stopped && (found ? `Stopped. Found ${found} before that.` : "Stopped.")}
         {error && <span className="text-accent">{error}</span>}
       </p>
     </div>
