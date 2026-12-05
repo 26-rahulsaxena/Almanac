@@ -140,6 +140,12 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+/* …except pop-ups (filter menus, dropdowns): they float over text, so unfrosted they're see-through and unreadable.
+   Frosted like the to-do pop-up. Only one is open at a time, so it costs one extra pass. */
+:is(.ember, .sky) .bg-surface:is([role="menu"], [role="listbox"], [role="dialog"]) {
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+}
 
 /* Sky (Settings → Look → Sky; the .sky class on <html>): Ember's glass, over a glow in the colours of Home's sky
    right now: blue by day, gold and pink at dusk, navy at night (--glow0–2: top, middle and horizon, set each minute
