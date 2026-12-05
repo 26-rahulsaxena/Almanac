@@ -1,6 +1,6 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { setMailOn, setTaskRemind, type MailState } from "@/app/actions";
 import { EVERY_CHOICES, hourLabel, MAX_LISTS, PRESETS, type RemindMode, type TaskRemind } from "@/lib/task-remind";
 import type { Account } from "@/lib/accounts";
@@ -22,7 +22,17 @@ const HOURS = Array.from({ length: 25 }, (_, h) => h); // 0 (12 am) … 24 (midn
 // sender_email: their address (null on finds from before it was kept; Add reads it from the email then).
 // no_due: a request that gave no deadline; Almanac set the next day. role: the sender is someone you marked important.
 // subject and links: the email's own (empty on finds from before they were kept).
-type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject?: string; links?: string[]; role?: string | null };
+type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject?: string; links?: string[]; role?: string | null; inbox?: string };
+
+const noChanges = () => () => {};
+const onComputer = () => matchMedia("(pointer: fine)").matches;
+// Write back to the sender, about the same subject. On a computer that's Gmail in the browser, in the inbox it came
+// to (a mailto: link there opens nothing unless a mail app is set up); on a phone, mailto: opens the mail app.
+const replyLink = (f: Find, to: string, computer: boolean) => {
+  const su = f.subject ? (/^re:/i.test(f.subject) ? f.subject : `Re: ${f.subject}`) : "";
+  if (computer) return `https://mail.google.com/mail/?${new URLSearchParams({ ...(f.inbox && { authuser: f.inbox }), view: "cm", fs: "1", to, ...(su && { su }) })}`;
+  return `mailto:${to}${su ? `?subject=${encodeURIComponent(su)}` : ""}`;
+};
 
 // Where a link goes, short: "forms.gle/abc123".
 const linkText = (u: string) => {
@@ -62,6 +72,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
   const [picked, setPicked] = useState<Record<string, { date: string; time: string }>>({});
   const [noInvite, setNoInvite] = useState<Set<string>>(new Set()); // meetings and calls with Invite unticked
   const [changing, setChanging] = useState<Set<string>>(new Set()); // cards with Change open: your own date and time
+  const computer = useSyncExternalStore(noChanges, onComputer, () => false); // a mouse: reply in Gmail on the web
 
   useEffect(() => {
     fetch("/api/mail")
@@ -151,7 +162,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                     {f.role && <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium">{f.role}</span>}
                   </p>
                   {f.sender_email && f.sender.toLowerCase() !== f.sender_email && (
-                    <a href={`mailto:${f.sender_email}`} className="block break-all text-muted hover:text-ink hover:underline">
+                    <a href={replyLink(f, f.sender_email, computer)} target={computer ? "_blank" : undefined} rel="noopener noreferrer" className="block break-all text-muted hover:text-ink hover:underline">
                       {f.sender_email}
                     </a>
                   )}

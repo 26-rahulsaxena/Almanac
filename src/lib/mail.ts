@@ -246,7 +246,8 @@ async function senderOf(u: User, f: MailFind) {
 // status "dismissed": the Skipped list (Not now; kept 30 days, still to come). Important senders first.
 export const waitingFinds = (userId: string, status: "waiting" | "dismissed" = "waiting") =>
   sql<MailFind[]>`
-    select ${sql.unsafe(FIELDS)}, p.role
+    select ${sql.unsafe(FIELDS)}, p.role,
+      coalesce(account_email, (select email from users where id = mail_finds.user_id)) as inbox
     from mail_finds
       left join people p on p.user_id = mail_finds.user_id and p.email = lower(mail_finds.sender_email) and p.role is not null
     where mail_finds.user_id = ${userId} and status = ${status} and start_at > now()
