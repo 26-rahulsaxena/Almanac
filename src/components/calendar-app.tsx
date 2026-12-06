@@ -673,6 +673,7 @@ export function CalendarApp({
       const body = await r.json().catch(() => null);
       if (!r.ok) throw new Error(body?.error === "reauth" ? "Google needs you to sign in again." : (body?.error ?? "Something went wrong."));
       setPriorities(body);
+      setGen((g) => g + 1); // Home's What now, today's plan and tiles follow (a task marked done stops being suggested)
     } catch (err) {
       setPriorities(before);
       throw err;

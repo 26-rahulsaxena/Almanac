@@ -3,7 +3,7 @@
 
 import { askJson, hasAi } from "./ai";
 import { savedRatings } from "./ai-priority";
-import { listCalendars } from "./calendar";
+import { listCalendars, TASKS } from "./calendar";
 import { dayPlan, fitPrep, prepStates, weekReview, whatNow, workList, workload, type WeekReview } from "./coach";
 import { sql } from "./db";
 import { ymdIn } from "./plan";
@@ -21,13 +21,18 @@ const PREP_LOOKBACK_DAYS = 6; // prep blocks booked this far back still count to
 // each deadline), Priorities, to-dos with the AI's ratings, and booked prep minutes by deadline. Also Home's list.
 export async function gather(u: User, now: Date) {
   const from = new Date(+midnightIn(ymdIn(now, u.timezone), u.timezone) - PREP_LOOKBACK_DAYS * DAY);
-  const [{ events: all }, priorities, todos, rated, done] = await Promise.all([
+  const [{ events: all }, listed, todos, rated, done, linked] = await Promise.all([
     upcoming(u, from, PREP_LOOKBACK_DAYS + NEAR_DAYS + 1),
     loadPriorities(u.id, u.timezone, u.hidden_calendars, now, false, NEAR_DAYS), // "What now?" and today look only this far
     listTodos(u.id),
     savedRatings(u.id),
     doneKeys(u.id),
+    sql<{ task_id: string }[]>`select task_id from todos where user_id = ${u.id} and task_id is not null`,
   ]);
+  // A to-do's own Google Task is the to-do again, not a deadline to prepare for (and stays open in Google for a
+  // moment after the to-do is ticked off).
+  const tasks = new Set(linked.map((r) => r.task_id));
+  const priorities = listed.filter((p) => !(p.calendarId.startsWith(TASKS) && tasks.has(p.eventId)));
   const prepped = new Map<string, number>(); // prep blocks ticked Done still count as prep done
   for (const e of all) if (e.prep) prepped.set(e.prep, (prepped.get(e.prep) ?? 0) + Math.round((+new Date(e.end) - +new Date(e.start)) / 60_000));
   const events = all.filter((e) => !done.has(`${e.calendarId}:${e.id}`)); // finished: not "now", not today's plan, not busy

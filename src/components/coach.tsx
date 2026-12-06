@@ -228,9 +228,10 @@ export function WhatNow({ onClose, onCalendarChange }: { onClose: () => void; on
 }
 
 // The same, without the pop-up around it (the phone's "What now?" tab).
-// onPick hears which task it is suggesting, so the day's plan shown with it can leave that one out.
+// onPick hears which task it is suggesting, so the day's plan shown with it can leave that one out. version: asks
+// again when it changes (a to-do ticked off on Home shouldn't stay suggested).
 // lg: sizes are for wide screens, where it (and TodayCard) only show in the small Today bubble.
-export function WhatNowBody({ onCalendarChange, onPick }: { onCalendarChange: () => void; onPick?: (title: string | null) => void }) {
+export function WhatNowBody({ onCalendarChange, onPick, version }: { onCalendarChange: () => void; onPick?: (title: string | null) => void; version?: number }) {
   const [answer, setAnswer] = useState<NowAnswer | null>(null);
   const [i, setI] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -240,8 +241,8 @@ export function WhatNowBody({ onCalendarChange, onPick }: { onCalendarChange: ()
   const [choosing, setChoosing] = useState(false);
 
   useEffect(() => {
-    load<{ now: NowAnswer; today: DayPlan }>("/api/coach").then((d) => (setAnswer(d.now), setFree(d.today.free)), (e: Error) => setError(e.message));
-  }, []);
+    load<{ now: NowAnswer; today: DayPlan }>("/api/coach").then((d) => (setAnswer(d.now), setI(0), setFree(d.today.free)), (e: Error) => setError(e.message));
+  }, [version]);
 
   const pick = answer?.picks[i];
   useEffect(() => onPick?.(pick?.title ?? null), [pick, onPick]);

@@ -99,7 +99,7 @@ export function Home({
         {/* What now? and today's plan as one card, so nothing is suggested twice: the plan leaves out What now?'s
             pick and the to-dos that have their own card below. */}
         <section aria-label="What now and today's plan" className="relative rounded-2xl border border-line bg-surface p-4">
-          <WhatNowBody onCalendarChange={onCalendarChange} onPick={setNowPick} />
+          <WhatNowBody version={version} onCalendarChange={onCalendarChange} onPick={setNowPick} />
           <div className="mt-3 border-t border-line pt-3">
             <TodayCard version={version} onCalendarChange={onCalendarChange} waiting inDialog skip={nowPick} skipTodos={listed} />
           </div>
