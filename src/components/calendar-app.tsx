@@ -1270,7 +1270,7 @@ export function CalendarApp({
             <h1 className="font-serif text-4xl">Email</h1>
             {/* The two reply lists stacked on the right; from xl, the whole width, with them side by side in columns of
                 their own (the aside steps aside), so neither leaves the other's column half empty. */}
-            <div className="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,24rem)] items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,24rem)] items-start gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]">
               <div className="space-y-4">{mailFinds}</div>
               <aside aria-label="Emails waiting for a reply" className="space-y-4 xl:contents">{replies}</aside>
             </div>

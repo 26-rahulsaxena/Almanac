@@ -383,18 +383,20 @@ export function WaitingReplies({ version }: { version: number }) {
                       </span>
                       <span className="shrink-0 text-xs text-muted">{w.days === 1 ? "yesterday" : `${w.days} days ago`}</span>
                     </p>
-                    <p className="text-xs text-muted">
-                      {/* Their address writes to them straight away, about the same subject (as on Found in your email). */}
+                    {/* Their address, then your inbox, a line each so every card has the same shape. The address writes to them
+                        straight away, about the same subject (as on Found in your email). */}
+                    <div className="text-xs text-muted">
                       {w.to_email && w.to_name && w.to_name.toLowerCase() !== w.to_email && (
                         <>
-                          <a href={replyLink({ subject: w.subject, inbox: w.account_email }, w.to_email, computer)} target={computer ? "_blank" : undefined} rel="noopener noreferrer" className="inline-block max-w-full truncate align-bottom hover:text-ink hover:underline">
+                          <a href={replyLink({ subject: w.subject, inbox: w.account_email }, w.to_email, computer)} target={computer ? "_blank" : undefined} rel="noopener noreferrer" className="block truncate hover:text-ink hover:underline">
                             {w.to_email}
                           </a>
-                          {" · "}
                         </>
                       )}
-                      {l.owed ? "to" : "from"} your <span className="inline-block max-w-full truncate align-bottom text-ink/80">{w.account_email}</span>
-                    </p>
+                      <p className="truncate">
+                        {l.owed ? "to" : "from"} your <span className="text-ink/80">{w.account_email}</span>
+                      </p>
+                    </div>
                   </div>
                 </div>
                 <p className="mt-3 break-words font-medium leading-snug">{topic(w.subject, w.account_email) || "(no subject)"}</p>
