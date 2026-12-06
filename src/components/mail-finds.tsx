@@ -323,6 +323,13 @@ const WAIT_LISTS = [
   { owed: true, id: "owed-title", title: "Waiting for your reply", hint: "Emails to you that asked something, not answered yet.", who: "From", act: "Reply", box: "all" },
   { owed: false, id: "waiting-title", title: "Waiting for a reply", hint: "Emails you sent that asked something, with no answer yet.", who: "To", act: "Follow up", box: "sent" },
 ];
+// What it's about: the subject without "Re:" / "Fwd:", and without your own address tacked on the end (some automatic
+// emails add it; which inbox it came to shows on its own line).
+const topic = (subject: string, inbox: string) => {
+  const t = subject.replace(/^(\s*(re|fwd?|aw)\s*:)+\s*/i, "").trim();
+  const end = t.toLowerCase().lastIndexOf(inbox.toLowerCase());
+  return end > 0 && end + inbox.length === t.length ? t.slice(0, end).replace(/[\s—–-]+$/, "") : t;
+};
 export function WaitingReplies({ version }: { version: number }) {
   const [list, setList] = useState<Waiting[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -360,32 +367,38 @@ export function WaitingReplies({ version }: { version: number }) {
         <AnimatePresence initial={false}>
           {rows.map((w) => (
             <motion.li key={w.id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className={`overflow-hidden rounded-2xl border bg-paper text-sm shadow-sm ${w.role ? "border-accent/60" : "border-line"}`}>
-              {/* Each email in a box of its own, as on Found in your email (edged in accent when they're someone you marked
-                  important); the padding is inside so it folds away with the box. */}
+              {/* Each email in a box of its own (edged in accent when they're someone you marked important): who, which of
+                  your inboxes, what it's about, its first words. The padding is inside so it folds away with the box. */}
               <div className="p-4">
-                <p className="break-words font-medium leading-snug">{w.subject || "(no subject)"}</p>
-                <p className="mt-0.5 text-xs text-muted">
-                  <span className="font-semibold text-ink">{w.days} day{w.days === 1 ? "" : "s"} ago</span>
-                </p>
-                <div className="mt-2 flex items-center gap-2.5 rounded-xl border border-line bg-ink/[0.04] px-3 py-2">
+                <div className="flex items-start gap-2.5">
                   <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-accent/15 text-xs font-semibold text-ink">
                     {(w.to_name || w.to_email).trim().charAt(0).toUpperCase() || "?"}
                   </span>
-                  <div className="min-w-0 flex-1 text-xs">
-                    <p className="break-words font-medium text-ink">
-                      <span className="font-normal text-muted">{l.who} </span>
-                      {w.to_name.toLowerCase() !== w.to_email && w.to_name}
-                      {w.role && <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium">{w.role}</span>}
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-baseline gap-2">
+                      <span className="min-w-0 flex-1 break-words font-medium text-ink">
+                        <span className="font-normal text-muted">{l.who} </span>
+                        {w.to_name || w.to_email}
+                        {w.role && <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium">{w.role}</span>}
+                      </span>
+                      <span className="shrink-0 text-xs text-muted">{w.days === 1 ? "yesterday" : `${w.days} days ago`}</span>
                     </p>
-                    {/* Their address writes to them straight away, about the same subject (as on Found in your email). */}
-                    {w.to_email && (
-                      <a href={replyLink({ subject: w.subject, inbox: w.account_email }, w.to_email, computer)} target={computer ? "_blank" : undefined} rel="noopener noreferrer" className="block break-all text-muted hover:text-ink hover:underline">
-                        {w.to_email}
-                      </a>
-                    )}
+                    <p className="text-xs text-muted">
+                      {/* Their address writes to them straight away, about the same subject (as on Found in your email). */}
+                      {w.to_email && w.to_name && w.to_name.toLowerCase() !== w.to_email && (
+                        <>
+                          <a href={replyLink({ subject: w.subject, inbox: w.account_email }, w.to_email, computer)} target={computer ? "_blank" : undefined} rel="noopener noreferrer" className="inline-block max-w-full truncate align-bottom hover:text-ink hover:underline">
+                            {w.to_email}
+                          </a>
+                          {" · "}
+                        </>
+                      )}
+                      {l.owed ? "to" : "from"} your <span className="inline-block max-w-full truncate align-bottom text-ink/80">{w.account_email}</span>
+                    </p>
                   </div>
                 </div>
-                {w.snippet && <p className="mt-2 break-words rounded-xl border-l-[3px] border-accent bg-accent/10 px-3 py-2 text-xs italic text-ink/80">“{w.snippet}”</p>}
+                <p className="mt-3 break-words font-medium leading-snug">{topic(w.subject, w.account_email) || "(no subject)"}</p>
+                {w.snippet && <p className="mt-1 line-clamp-2 break-words border-l-2 border-accent/60 pl-2.5 text-xs text-muted">{w.snippet}</p>}
                 <div className="mt-2 flex gap-1.5">
                   <a
                     href={`https://mail.google.com/mail/u/${encodeURIComponent(w.account_email)}/#${l.box}/${w.thread_id}`}
