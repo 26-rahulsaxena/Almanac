@@ -140,10 +140,18 @@ function PickTime({ pick, free, onBooked }: { pick: Pick; free: DayPlan["free"];
 
 // at: the button it was opened from. Then it hangs just under that button like a chat bubble, its tail pointing
 // up at it, instead of in the middle of the screen.
-// shortcut: placed once when opened, not moved if the window is resized while it's open.
+// Placed once when opened, so it closes if the window's width changes (the button it hangs from moves). Not its
+// height: a phone's keyboard opening changes that.
 // No title: no title bar either (the content brings its own heading); label names it for screen readers.
 export function Modal({ title, label, onClose, children, at, width: max = 360 }: { title?: string; label?: string; onClose: () => void; children: ReactNode; at?: DOMRect | null; width?: number }) {
   const ref = useDialog<HTMLDivElement>(onClose);
+  const [openWidth] = useState(() => (typeof window === "undefined" ? 0 : window.innerWidth));
+  useEffect(() => {
+    if (!at) return;
+    const onResize = () => window.innerWidth !== openWidth && onClose();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [at, openWidth, onClose]);
   const box = (
     <>
       {title && (
@@ -534,7 +542,7 @@ export function Review({ onClose }: { onClose: () => void }) {
           <h3 className={h3}>Done</h3>
           <p className="mt-2 text-sm">
             {r.deadlines.total ? `${r.deadlines.met} of ${r.deadlines.total} deadlines marked done. ` : ""}
-            {r.done.length ? r.done.join(" · ") : "Nothing ticked off this week."}
+            {r.done.length ? `Ticked off (${r.done.length}): ${r.done.join(" · ")}` : "Nothing ticked off this week."}
           </p>
 
           {(r.overdue.length > 0 || r.unmarked.length > 0) && (

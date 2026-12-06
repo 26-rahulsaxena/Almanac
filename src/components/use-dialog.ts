@@ -13,6 +13,7 @@ export function useDialog<T extends HTMLElement>(onClose: () => void) {
     const el = ref.current;
     if (!el) return;
     const before = document.activeElement as HTMLElement | null;
+    if (!el.hasAttribute("tabindex")) el.tabIndex = -1; // a click on plain text inside keeps focus here, so Escape still reaches it
     const focusables = () =>
       [...el.querySelectorAll<HTMLElement>("button, input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter(
         (x) => !x.hasAttribute("disabled") && !x.closest("[inert], fieldset:disabled"),

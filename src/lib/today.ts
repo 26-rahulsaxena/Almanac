@@ -6,6 +6,7 @@
 
 import type { Ev } from "./calendar";
 import { sql } from "./db";
+import { dropAutomated } from "./follow-up";
 import { waitingFinds } from "./mail";
 import { midnightIn } from "./reminders";
 import { dayPlan, isAppointment } from "./coach";
@@ -52,6 +53,9 @@ export async function todayCounts(u: User, tiles: TileKey[] = DEFAULT_TILES, now
   const day = ymdIn(now, u.timezone);
   const from = midnightIn(day, u.timezone);
   const to = midnightIn(ymdIn(new Date(+from + 36 * 3_600_000), u.timezone), u.timezone); // the next midnight, DST-safe
+  // A to-do's own calendar block or Google Task is the same piece of work as the to-do: count it once.
+  const notTodo = sql`not exists (select 1 from todos t where t.user_id = deadline_states.user_id and ((t.task_cal = deadline_states.calendar_id and t.task_id = deadline_states.event_id) or (t.calendar_id = deadline_states.calendar_id and t.event_id = deadline_states.event_id)))`;
+  await dropAutomated(u.id);
   const [{ events }, todos, found, [replies], finished, [onTime], open, week] = await Promise.all([
     upcoming(u, from, 1, true),
     listTodos(u.id),
@@ -67,7 +71,7 @@ export async function todayCounts(u: User, tiles: TileKey[] = DEFAULT_TILES, now
           where user_id = ${u.id} and done and done_at > now() - interval '60 days'
           union all
           select to_char(updated_at at time zone ${u.timezone}, 'YYYY-MM-DD') from deadline_states
-          where user_id = ${u.id} and status = 'done' and calendar_id <> 'todo' and updated_at > now() - interval '60 days'`
+          where user_id = ${u.id} and status = 'done' and calendar_id <> 'todo' and ${notTodo} and updated_at > now() - interval '60 days'`
       : [],
     // Due in the last 30 days: to-dos ticked off by their time, deadlines marked done. shortcut: deadline_states only
     // has deadlines you acted on (and not when you finished them), so untouched ones don't count; fine for a glance.
@@ -78,7 +82,7 @@ export async function todayCounts(u: User, tiles: TileKey[] = DEFAULT_TILES, now
             where user_id = ${u.id} and due_at > now() - interval '30 days' and due_at <= now()
             union all
             select status = 'done' from deadline_states
-            where user_id = ${u.id} and calendar_id <> 'todo' and coalesce(is_deadline, true)
+            where user_id = ${u.id} and calendar_id <> 'todo' and ${notTodo} and coalesce(is_deadline, true)
               and due_at > now() - interval '30 days' and due_at <= now()) x`
       : [{}],
     on("next") || on("vip") ? loadPriorities(u.id, u.timezone, u.hidden_calendars, now, false).then((l) => l.filter((p) => p.status !== "done")) : [],

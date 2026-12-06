@@ -123,7 +123,16 @@ export function autoPlan(busy: Interval[], todos: PlanTodo[], routines: PlanRout
       }
       const candidates = inView.filter((d) => !keptDays.has(d) && !used.has(d));
       // Then evenly spaced days (3 a week → e.g. Mon, Wed, Fri), with the rest as fallbacks.
-      const spread = need > 0 && need < candidates.length ? Array.from({ length: need }, (_, i) => candidates[Math.floor((i * candidates.length) / need)]) : candidates;
+      // With sessions already set this week, each next one goes on the day farthest from them (Mon kept → Thu, Sat).
+      const dayNo = (d: string) => Date.parse(d) / 86_400_000;
+      const set = [...keptDays, ...used].filter((d) => weekOf(d) === week).map(dayNo);
+      const spread: string[] = [];
+      if (!set.length) spread.push(...(need > 0 && need < candidates.length ? Array.from({ length: need }, (_, i) => candidates[Math.floor((i * candidates.length) / need)]) : candidates));
+      else
+        for (let i = 0; i < need && i < candidates.length; i++) {
+          const gap = (d: string) => Math.min(...[...set, ...spread.map(dayNo)].map((s) => Math.abs(dayNo(d) - s)));
+          spread.push(candidates.filter((d) => !spread.includes(d)).reduce((a, b) => (gap(b) > gap(a) ? b : a)));
+        }
       const order = [...spread, ...candidates.filter((d) => !spread.includes(d))];
       for (const day of order) {
         if (need <= 0) break;

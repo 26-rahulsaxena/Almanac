@@ -170,6 +170,7 @@ describe("week in review", () => {
     expect(r.busiestDay).toEqual({ day: "2026-11-03", minutes: 180 });
     expect(r.done).toEqual(["Read notes", "Submit report"]);
     expect(r.deadlines).toEqual({ met: 1, total: 2 });
+    expect(weekReview(events, ["Submit report"], deadlines, [], now, IST).done).toEqual(["Submit report"]); // once, not twice
     expect(r.unmarked).toEqual(["Exam"]);
     expect(r.overdue).toEqual(["Pay bill"]);
   });

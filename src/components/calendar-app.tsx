@@ -199,12 +199,13 @@ export function CalendarApp({
   const wide = useWide();
   // Email finds waiting: behind the header's mail button on wide screens, the Email tab on phones (both with a count).
   const [mailCount, setMailCount] = useState<number | null>(null); // null: not known yet
+  const [mailFailed, setMailFailed] = useState(false); // no connection: say so, rather than "Checking…" for ever
   const [monthAt, setMonthAt] = useState<DOMRect | null>(null); // the date title, while its month bubble is open
   useEffect(() => {
     fetch("/api/mail")
       .then((r) => (r.ok ? r.json() : null))
-      .then((l) => setMailCount(Array.isArray(l) ? l.length : 0))
-      .catch(() => {});
+      .then((l) => (setMailCount(Array.isArray(l) ? l.length : 0), setMailFailed(false)))
+      .catch(() => setMailFailed(true));
   }, [gen, setMailCount]);
   // Phones: the page picked in the bottom bar, and the month dropped down from the date at the top.
   // Phones: Today first (tiles, What now?, everything to do). Wide screens: the page under the header, switched by
@@ -303,7 +304,13 @@ export function CalendarApp({
   }, [mounted, entry, gen, key, from, to, calIds]);
 
   useEffect(() => {
-    const onVisible = () => document.visibilityState === "visible" && setGen((g) => g + 1);
+    // Back after a minute or more away: read everything again. A quick look elsewhere doesn't (it would cancel what's
+    // still loading and start it all over).
+    let hidden = 0;
+    const onVisible = () => {
+      if (document.visibilityState === "hidden") hidden = Date.now();
+      else if (Date.now() - hidden >= 60_000) setGen((g) => g + 1);
+    };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
@@ -435,6 +442,16 @@ export function CalendarApp({
   // go beside them on wide screens (a right column), below them on phones.
   const mailFinds = (
     <>
+      {mailCount === null && (
+        <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-muted">
+          {mailFailed ? "Couldn’t check your email. " : "Checking your email…"}
+          {mailFailed && (
+            <button type="button" onClick={() => (setMailFailed(false), setGen((g) => g + 1))} className="font-medium text-ink underline underline-offset-2">
+              Try again
+            </button>
+          )}
+        </p>
+      )}
       {mailCount === 0 ? (
         <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-muted">{NO_MAIL}</p>
       ) : (
@@ -1286,7 +1303,10 @@ export function CalendarApp({
               {hello}
             </h1>
             <div className="font-serif text-2xl" aria-live="polite">
-              {mounted ? (
+              {/* Search results span many weeks, so the week's dates would be wrong there. */}
+              {mounted && searching ? (
+                <span className="block max-w-[24rem] truncate">Results for “{q}”</span>
+              ) : mounted ? (
                 // Opens the month (as on the phone), with a Today button to jump back.
                 <button type="button" onClick={(e) => {
                     // The bubble's tail points at the arrow, hanging just under the title.
@@ -1467,9 +1487,12 @@ export function CalendarApp({
                     className="lg:h-full lg:overflow-y-auto"
                   >
                     {view === "month" ? (
-                      <MonthGrid days={days} month={anchor.getMonth()} events={visible} color={color} severityOf={severityOf} now={now} onPickDay={openDay} />
+                      // Pulses until its events are in, so an empty month doesn't read as a free one.
+                      <div aria-busy={!entry} className={entry ? "" : "animate-pulse"}>
+                        <MonthGrid days={days} month={anchor.getMonth()} events={visible} color={color} severityOf={severityOf} now={now} onPickDay={openDay} />
+                      </div>
                     ) : view === "agenda" ? (
-                      <Agenda days={days} events={visible} color={color} severityOf={severityOf} now={now} onOpen={openEvent} isDone={agendaDone} />
+                      <Agenda days={days} events={visible} color={color} severityOf={severityOf} now={now} onOpen={openEvent} isDone={agendaDone} showFree={!!entry} />
                     ) : (
                       <TimeGrid
                         days={days}

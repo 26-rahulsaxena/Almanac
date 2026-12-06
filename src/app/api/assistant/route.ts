@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { plainText, run, system, tools } from "@/lib/assistant";
 import { ReauthError } from "@/lib/google";
 import { sql } from "@/lib/db";
+import { learned } from "@/lib/learned";
 import { me } from "@/lib/planner";
 import { profileLine } from "@/lib/profile";
 import { InvalidInput } from "@/lib/validate";
@@ -148,8 +149,8 @@ export async function POST(req: Request) {
   try {
     // shortcut: only the last 30 messages of the chat are sent; earlier ones are forgotten.
     const history = turns.slice(turns.findIndex((t) => t.role === "user")).map((t) => ({ role: t.role, text: t.text }));
-    const [extra] = await sql<{ profile: unknown; memories: string[] }[]>`select profile, memories from users where id = ${u.id}`;
-    const sys = system(session?.user?.name ?? "the user", u, now, profileLine(extra?.profile), extra?.memories ?? []);
+    const [[extra], habits] = await Promise.all([sql<{ profile: unknown; memories: string[] }[]>`select profile, memories from users where id = ${u.id}`, learned(u.id, u.timezone)]);
+    const sys = system(session?.user?.name ?? "the user", u, now, profileLine(extra?.profile), extra?.memories ?? [], habits);
     const reply = await (claude ? askClaude : askOpenAiStyle)(sys, history, act);
     const text = reply === null ? "That took too many steps. Try asking in smaller parts." : plainText(reply) || "Done.";
     return Response.json({ reply: text, changed });

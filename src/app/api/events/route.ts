@@ -1,5 +1,6 @@
 import { auth } from "@/auth";
 import { deleteTask, getMaster, listEvents, saveTask, TASKS } from "@/lib/calendar";
+import { sql } from "@/lib/db";
 import { gcal, ReauthError } from "@/lib/google";
 import { planDelete, planSave } from "@/lib/recurrence";
 import { InvalidInput, parseDelete, parseSave } from "@/lib/validate";
@@ -57,9 +58,12 @@ async function write(req: Request, kind: "save" | "delete") {
 
   return withGoogle(async () => {
     const { input } = parsed;
+    // A deleted deadline's "done" or "on track" mark would otherwise linger in the streak and week review.
+    const forget = () => (parsed.kind === "delete" ? sql`delete from deadline_states where user_id = ${userId} and calendar_id = ${input.calendarId} and event_id = ${parsed.input.id}` : null);
     if (input.calendarId.startsWith(TASKS)) {
       if (parsed.kind === "save") await saveTask(userId, parsed.input);
       else await deleteTask(userId, input.calendarId, parsed.input.id);
+      await forget();
       return Response.json({ ok: true });
     }
     const master = input.recurringEventId && input.scope !== "this" ? await getMaster(userId, input.calendarId, input.recurringEventId) : undefined;
@@ -72,6 +76,7 @@ async function write(req: Request, kind: "save" | "delete") {
         body: op.body && JSON.stringify(op.body),
       });
     }
+    await forget();
     return Response.json({ ok: true });
   });
 }

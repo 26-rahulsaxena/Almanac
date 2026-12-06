@@ -79,6 +79,7 @@ export async function DELETE(req: Request) {
     u,
     async () => {
       const [r] = await sql<{ id: string }[]>`delete from routines where id = ${b.id} and user_id = ${u.id} returning id`;
+      await sql`delete from plan_suggestions where user_id = ${u.id} and kind = 'routine' and item_id = ${b.id}`; // no replan here, so its waiting suggestions would outlive it
       if (!r || b.removeBlocks !== true) return;
       const { events } = await upcoming(u, new Date(), 21);
       for (const e of events.filter((e) => e.plan === `routine:${r.id}`)) await deleteBlock(u, e.calendarId, e.id).catch(() => {});

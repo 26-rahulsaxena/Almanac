@@ -82,6 +82,11 @@ describe("habits and focus time", () => {
     ]);
   });
 
+  test("with one session kept, the rest go on the days farthest from it, not the next day", () => {
+    const plan = autoPlan([], [], [{ ...gym, blocks: [span("2026-11-04T18:00", "2026-11-04T19:00")] }], now, IST);
+    expect(plan.placements.map((p) => day(p.to.start)).filter((d) => d < "2026-11-09").sort()).toEqual(["2026-11-06", "2026-11-08"]);
+  });
+
   test("planning again straight after changes nothing", () => {
     const first = autoPlan([], [todo({})], [gym], now, IST);
     const again = autoPlan(

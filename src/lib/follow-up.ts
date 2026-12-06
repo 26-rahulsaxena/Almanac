@@ -5,7 +5,7 @@
 import { MAIL_READ } from "@/auth";
 import { sql } from "./db";
 import { googleAs, type GoogleAccount } from "./google";
-import { answered, asksSomething, recipients, senderEmail, senderName, skip, youReplied } from "./mail-parse";
+import { answered, asksEveryone, asksSomething, mentions, recipients, senderEmail, senderName, skip, textOf, toGroup, youReplied, type Part } from "./mail-parse";
 import { sendPush } from "./push";
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -15,7 +15,7 @@ const LOOK_DAYS = 14; // sent emails older than this aren't followed up
 const EVERY_HOURS = 6;
 
 type Header = { name: string; value: string };
-type Msg = { id: string; threadId: string; internalDate: string; snippet?: string; payload?: { headers?: Header[] } };
+type Msg = { id: string; threadId: string; internalDate: string; snippet?: string; payload?: Part & { headers?: Header[] } };
 const INBOX = "in:inbox -category:promotions -category:social -category:updates -category:forums -from:me";
 // Gmail's preview comes HTML-escaped ("don&#39;t").
 const preview = (m: Msg) =>
@@ -45,7 +45,15 @@ async function followUser(userId: string) {
   const inboxes = await sql<(GoogleAccount & { email: string })[]>`
     select id, is_main as main, email from google_accounts
     where user_id = ${userId} and broken_at is null and scope like ${MAIL_READ}`;
+  const [me] = await sql<{ name: string | null }[]>`select name from users where id = ${userId}`;
+  const myName = (me?.name ?? "").trim().split(/\s+/)[0];
   for (const inbox of inboxes) {
+    // A "Dear all" email that never names you and asks no one to reply (no name known: kept, to be safe).
+    const notForMe = async (id: string) => {
+      if (!myName) return false;
+      const text = textOf((await googleAs<Msg>(inbox, `${GMAIL}/messages/${id}?format=full`))?.payload ?? {});
+      return !mentions(text, myName) && !asksEveryone(text);
+    };
     const search = (q: string) => googleAs<{ messages?: { id: string }[] }>(inbox, `${GMAIL}/messages?maxResults=25&q=${encodeURIComponent(q)}`);
     const sent = await search(`in:sent newer_than:${LOOK_DAYS}d older_than:${WAIT_DAYS}d`);
     const got = await search(`${INBOX} newer_than:${LOOK_DAYS}d older_than:${OWE_DAYS}d`);
@@ -73,7 +81,7 @@ async function followUser(userId: string) {
       const from = head(m, "From");
       const fromEmail = senderEmail(from);
       const toMe = head(m, "To").toLowerCase().includes(inbox.email.toLowerCase());
-      const asks = !!fromEmail && fromEmail !== inbox.email.toLowerCase() && toMe && recipients(head(m, "To"), head(m, "Cc")).length <= 3 && !skip({ headers: m.payload?.headers }) && asksSomething(head(m, "Subject"), m.snippet ?? "");
+      const asks = !!fromEmail && fromEmail !== inbox.email.toLowerCase() && toMe && recipients(head(m, "To"), head(m, "Cc")).length <= 3 && !skip({ headers: m.payload?.headers }) && asksSomething(head(m, "Subject"), m.snippet ?? "") && !(toGroup(preview(m)) && (await notForMe(m.id)));
       const status = asks && !(await replied(inbox, m.threadId, +m.internalDate, true)) ? "waiting" : "answered";
       await sql`
         insert into mail_waiting (user_id, message_id, thread_id, account_email, to_name, to_email, subject, sent_at, status, owed, notified_at, snippet)
@@ -81,9 +89,9 @@ async function followUser(userId: string) {
         on conflict do nothing`;
     }
     // Still waiting from an earlier look: has a reply come since (from them, or from you for the ones you owe)?
-    const open = await sql<{ id: string; thread_id: string; sent_at: Date; owed: boolean }[]>`
-      select id, thread_id, sent_at, owed from mail_waiting where user_id = ${userId} and account_email = ${inbox.email} and status = 'waiting' and message_id <> all(${added})`;
-    for (const w of open) if (await replied(inbox, w.thread_id, +w.sent_at, w.owed)) await sql`update mail_waiting set status = 'answered' where id = ${w.id}`;
+    const open = await sql<{ id: string; message_id: string; thread_id: string; sent_at: Date; owed: boolean; snippet: string | null }[]>`
+      select id, message_id, thread_id, sent_at, owed, snippet from mail_waiting where user_id = ${userId} and account_email = ${inbox.email} and status = 'waiting' and message_id <> all(${added})`;
+    for (const w of open) if ((w.owed && toGroup(w.snippet ?? "") && (await notForMe(w.message_id))) || (await replied(inbox, w.thread_id, +w.sent_at, w.owed))) await sql`update mail_waiting set status = 'answered' where id = ${w.id}`;
   }
   // One notification for the ones not told about yet.
   const fresh = await sql<{ to_name: string; subject: string }[]>`
@@ -106,9 +114,18 @@ async function replied(inbox: GoogleAccount & { email: string }, threadId: strin
   return byMe ? youReplied(thread, at, inbox.email) : answered(thread, at, inbox.email);
 }
 
+// Emails to you kept as owed before asksSomething knew codes and auto-replies ask nothing: let go, so neither the
+// Email tab nor Home's count shows them.
+export async function dropAutomated(userId: string) {
+  const owed = await sql<{ id: string; subject: string; snippet: string | null }[]>`select id, subject, snippet from mail_waiting where user_id = ${userId} and status = 'waiting' and owed`;
+  const ids = owed.filter((w) => !asksSomething(w.subject, w.snippet ?? "")).map((w) => w.id);
+  if (ids.length) await sql`update mail_waiting set status = 'answered' where id = any(${ids})`;
+}
+
 // The Email tab's lists: still waiting, someone you marked important first (role), then oldest first. owed: waiting
 // for your reply (to_name is who wrote).
 export async function waitingReplies(userId: string) {
+  await dropAutomated(userId);
   const rows = await sql<{ id: string; message_id: string; thread_id: string; account_email: string; to_name: string; to_email: string; subject: string; snippet: string | null; sent_at: Date; days: number; owed: boolean; role: string | null }[]>`
     select w.id, w.message_id, w.thread_id, w.account_email, w.to_name, w.to_email, w.subject, w.snippet, w.sent_at, w.owed, p.role,
       greatest(1, floor(extract(epoch from now() - w.sent_at) / 86400))::int as days

@@ -133,6 +133,7 @@ export async function DELETE(req: Request) {
   if (!UUID.test(b?.id ?? "")) return fail("Invalid request");
   return respond(u, async () => {
     const [t] = await sql<Todo[]>`delete from todos where id = ${b.id} and user_id = ${u.id} returning *`;
+    await sql`delete from plan_suggestions where user_id = ${u.id} and kind = 'todo' and item_id = ${b.id}`; // its waiting suggestions go with it
     if (t?.event_id && b.removeBlock === true) await deleteBlock(u, t.calendar_id!, t.event_id).catch(() => {}); // already gone is fine
     if (t?.task_id && t.task_cal) await deleteLinkedTask(u.id, t.task_cal, t.task_id).catch(() => {}); // already gone is fine
   });

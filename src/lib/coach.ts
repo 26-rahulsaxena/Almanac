@@ -297,10 +297,10 @@ export function weekReview(
     to: now.toISOString(),
     totalMinutes: Math.round(total),
     byCategory: [...byCategory]
-      .map(([category, minutes]) => ({ category, label: CATEGORY_LABEL[category], minutes: Math.round(minutes) }))
+      .map(([category, minutes]) => ({ category, label: category === "other" ? "Other events" : CATEGORY_LABEL[category], minutes: Math.round(minutes) }))
       .sort((a, b) => b.minutes - a.minutes),
     busiestDay: busiest ? { day: busiest[0], minutes: Math.round(busiest[1]) } : null,
-    done: [...todosDone, ...passed.filter((d) => d.status === "done").map((d) => d.title)],
+    done: [...new Set([...todosDone, ...passed.filter((d) => d.status === "done").map((d) => d.title)])], // a to-do and its own block share a title
     deadlines: { met: passed.filter((d) => d.status === "done").length, total: passed.length },
     unmarked: passed.filter((d) => d.status !== "done").map((d) => d.title),
     overdue,

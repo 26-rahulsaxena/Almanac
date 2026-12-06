@@ -196,7 +196,21 @@ export function senders(items: CheckItem[]) {
 
 // Waiting for a reply (follow-up.ts). // Whether a sent email asks for an answer: a question, or words that ask for one.
 const ASKS = /\?|\b(please|kindly|let me know|could you|can you|would you|request|awaiting|waiting for|confirm|reply|revert|update me)\b/i;
-export const asksSomething = (subject: string, preview: string) => ASKS.test(`${subject} ${preview}`);
+// They may say "please", but nobody expects an answer: a code from a service (said in its subject, so a person
+// mentioning a code in their email still counts), or a helpdesk's auto-reply.
+const CODE = /\b(otp|one[- ]time (password|passcode|code)|verification code|security code|(log ?in|sign[- ]in) code)\b/i;
+const NO_ANSWER = /\bthank you for contacting\b/i;
+export const asksSomething = (subject: string, preview: string) => ASKS.test(`${subject} ${preview}`) && !CODE.test(subject) && !NO_ANSWER.test(preview);
+// "Dear all", "Hi everyone": written to a whole group, so it's only yours to answer if it names you, or asks each of
+// them to reply (follow-up.ts reads the whole email for both).
+export const toGroup = (preview: string) => /^\W*(dear|hello|hi|greetings),? (all|everyone|everybody|participants|students|team|colleagues|members|faculty)\b/i.test(preview);
+export const mentions = (text: string, firstName: string) => new RegExp(`(?<!\\p{L})${firstName.replace(/[^\p{L}]/gu, "")}(?!\\p{L})`, "iu").test(text);
+// "Kindly confirm your attendance", "everyone please reply": an answer from each of them. Not "do not reply", and not
+// an action with no answer ("kindly register", "please attend").
+export const asksEveryone = (text: string) =>
+  /\b(reply|respond|revert|confirm|rsvp|acknowledge|let (me|us) know|send (me|us) your|share your|fill (in|out)?\s?(the|this) form)\b/i.test(
+    text.replace(/\b(do not|don't|dont|no need to|please don't)\s+(reply|respond)\b[^.]*/gi, ""),
+  );
 
 // Sent to one person, or a few: a reply is expected from them (not a mailing to a whole class).
 export function recipients(to: string, cc: string) {

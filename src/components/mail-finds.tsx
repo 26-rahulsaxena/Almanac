@@ -148,8 +148,8 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
               <div className="p-4">
               <p className="break-words font-medium leading-snug">{f.title}</p>
               <p className="mt-0.5 text-xs text-muted">
-                <span className="font-semibold text-ink">{when(shownTimes)}</span> · {f.kind === "deadline" ? "to-do" : f.kind}
-                {f.no_due && <span> · no deadline given</span>}
+                {/* With no deadline in the email its date is only Almanac's guess, so don't state it as one. */}
+                <span className="font-semibold text-ink">{f.no_due && !start ? "No deadline given" : when(shownTimes)}</span> · {f.kind === "deadline" ? "to-do" : f.kind}
                 {f.account_email && <span className="break-all"> · in {f.account_email}</span>}
               </p>
               {/* Who sent it, in a box of its own: name and address (missing on finds from before it was kept). */}

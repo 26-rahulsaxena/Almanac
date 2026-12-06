@@ -47,7 +47,11 @@ type MailTodo = { id: string; title: string; minutes: number; due_at: Date; send
 
 // The to-do a Priorities item is (a "where" condition): the email to-do itself, or the to-do booked as that event.
 export const todoOf = (calendarId: string, eventId: string) =>
-  calendarId === TODO ? (UUID.test(eventId) ? sql`id = ${eventId}` : sql`false`) : sql`calendar_id = ${calendarId} and event_id = ${eventId}`;
+  calendarId === TODO
+    ? (UUID.test(eventId) ? sql`id = ${eventId}` : sql`false`)
+    : calendarId.startsWith(TASKS)
+      ? sql`task_cal = ${calendarId} and task_id = ${eventId}` // a Google Task that is one of your to-dos
+      : sql`calendar_id = ${calendarId} and event_id = ${eventId}`;
 
 // A request from an email: high within a day, critical within SOON hours or once overdue (it stays until done).
 function mailSeverity(due: Date, now: Date): Severity {
