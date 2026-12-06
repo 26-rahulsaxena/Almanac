@@ -43,8 +43,8 @@ export function Welcome({ initial, first, onDone }: { initial: Profile; first: b
     }
   }
   // Closing the first-time pop-up counts as "Skip for now" (on the reminders step the answers are already given, so
-  // they're saved); closing an edit keeps what was saved.
-  const close = () => (first ? finish(at !== "alerts") : onDone(initial));
+  // they're saved). Closing an edit saves what you changed (a new end of day picked, then closed, should stick).
+  const close = () => (first ? finish(at !== "alerts") : p === initial ? onDone(initial) : finish(false));
 
   // "Other": they type their own role, so it waits for Next instead of moving on.
   const [other, setOther] = useState(!!initial.role && !isRole(initial.role));
@@ -167,7 +167,7 @@ export function Welcome({ initial, first, onDone }: { initial: Profile; first: b
       {error && <p className="mt-2 text-sm text-[var(--cat-1)]">{error}</p>}
       <div className="mt-4 flex items-center gap-2">
         <button type="button" disabled={busy} onClick={close} className="rounded-full px-3 py-1.5 text-sm text-muted hover:text-ink">
-          Skip for now
+          {first ? "Skip for now" : "Save and close"}
         </button>
         <span className="flex-1" />
         {step > 0 && (

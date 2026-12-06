@@ -8,9 +8,11 @@ import type { Ev } from "./calendar";
 import { sql } from "./db";
 import { waitingFinds } from "./mail";
 import { midnightIn } from "./reminders";
-import { freeByDay, freeMinutesBefore, ymdIn } from "./plan";
+import { dayPlan, isAppointment } from "./coach";
+import { ymdIn } from "./plan";
 import { listTodos, upcoming, type User } from "./planner";
 import { loadPriorities } from "./priorities";
+import { DEFAULT_HOURS } from "./profile";
 import { doneStats, DEFAULT_TILES, type TileKey } from "./tiles";
 
 export type TodayCounts = {
@@ -18,8 +20,9 @@ export type TodayCounts = {
   free?: number; done?: number; lastWeek?: number; streak?: number; met?: number; due?: number;
   next?: { title: string; mins: number } | null; meetings?: number; meetingMins?: number; vip?: number; vipRoles?: string[];
   busy?: [number, number][]; nowMin?: number; week7?: number[]; // the day bar (minutes after midnight), the last 7 days' done
+  day?: [number, number]; // your day's hours, as minutes after midnight (up to midnight), the day bar's ends
 };
-type Base = Omit<TodayCounts, "found" | "waiting" | "owed" | "free" | "done" | "lastWeek" | "streak" | "met" | "due" | "next" | "meetings" | "meetingMins" | "vip" | "vipRoles" | "busy" | "nowMin" | "week7">;
+type Base = Omit<TodayCounts, "found" | "waiting" | "owed" | "free" | "done" | "lastWeek" | "streak" | "met" | "due" | "next" | "meetings" | "meetingMins" | "vip" | "vipRoles" | "busy" | "nowMin" | "week7" | "day">;
 
 // Pure: what's counted. Almanac's own to-do and routine blocks are tasks, not events, and all-day ones ("Project
 // week") are no appointment, so both are left out, as in the Today card under the tiles; minutes
@@ -38,7 +41,7 @@ export function count(events: Ev[], todos: { due_at: Date | null; done: boolean 
     reach = Math.max(reach, e);
   }
   const open = todos.filter((t) => !t.done && t.due_at && +t.due_at < +to);
-  return { events: today.filter((e) => !e.allDay).length, minutes: Math.round(ms / 60_000), todos: open.length, overdue: open.filter((t) => +t.due_at! < +from).length };
+  return { events: today.filter(isAppointment).length, minutes: Math.round(ms / 60_000), todos: open.length, overdue: open.filter((t) => +t.due_at! < +from).length };
 }
 
 // Meetings: timed, busy events with someone else or a video link (not your own blocks, focus or out of office).
@@ -82,12 +85,15 @@ export async function todayCounts(u: User, tiles: TileKey[] = DEFAULT_TILES, now
     on("meetings") ? upcoming(u, now, 7).then((w) => w.events.filter(isMeeting)) : [],
   ]);
   const out: TodayCounts = { ...count(events, todos, day, from, to), found: found.length, ...replies };
-  if (on("free")) out.free = Math.round(freeMinutesBefore(freeByDay(events, now, u.timezone, 1, 15, u.hours), to));
+  // The same count as the Today card under the tiles (and the morning notification), so the two never differ.
+  if (on("free")) out.free = dayPlan(events, [], now, u.timezone, u.hours).freeMinutes;
   if (on("free") || on("booked")) {
     // Today's busy events as minutes after midnight, for the day bar (overlaps are just drawn over each other).
     const min = (t: number) => Math.round((Math.min(Math.max(t, +from), +to) - +from) / 60_000);
     out.busy = events.filter((e) => !e.plan && !e.allDay && e.busy && !e.away).map((e) => [min(+new Date(e.start)), min(+new Date(e.end))] as [number, number]).filter(([s, e]) => e > s);
     out.nowMin = min(+now);
+    const [h0, h1] = u.hours ?? DEFAULT_HOURS;
+    out.day = [h0 * 60, Math.min(h1, 24) * 60];
   }
   if (on("done") || on("streak")) {
     const s = doneStats(finished.map((r) => r.d), day);

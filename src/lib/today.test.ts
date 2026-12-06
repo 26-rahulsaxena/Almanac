@@ -16,6 +16,7 @@ test("today's events and the time they take: overlaps once, no to-do blocks or a
       ev("2026-11-19T10:30:00+05:30", "2026-11-19T11:30:00+05:30"), // overlaps: 30 more minutes, not 60
       ev("2026-11-19T15:00:00+05:30", "2026-11-19T15:30:00+05:30", { plan: "todo:1" }), // a to-do block: a task
       ev("2026-11-19T16:00:00+05:30", "2026-11-19T17:00:00+05:30", { busy: false }), // marked free: counted, no time
+      ev("2026-11-19T23:00:00+05:30", "2026-11-19T23:00:00+05:30", { calendarId: "tasks~a1", busy: false }), // a Google Task: a to-do
       ev("2026-11-19", "2026-11-20"), // all day today
       ev("2026-11-18", "2026-11-19"), // all day yesterday: not today, though it ends after India's midnight in UTC
       ev("2026-11-18T23:00:00+05:30", "2026-11-19T01:00:00+05:30"), // from last night: only today's hour

@@ -12,7 +12,7 @@ const DAY = 24 * 60 * MIN;
 const LATE_HOUR = 22; // after this (and before EARLY_HOUR) the advice is to rest, unless you set your own hours
 const EARLY_HOUR = 7;
 
-type Busy = { title: string; start: string; end: string; allDay: boolean; busy: boolean; calendarId?: string; description?: string };
+type Busy = { title: string; start: string; end: string; allDay: boolean; busy: boolean; calendarId?: string; description?: string; plan?: string };
 // ai: the AI's rating of an unbooked to-do, when it has one.
 type TodoIn = { id: string; title: string; minutes: number; due_at: Date | null; done: boolean; event_id: string | null; ai?: { severity: Severity; reason: string } };
 // prepMinutes, prepSessions: the AI's estimate of the preparation it's worth (else an hour in one sitting).
@@ -141,6 +141,10 @@ export function workloadText(l: Load) {
   };
 }
 
+// An appointment: timed, not one of Almanac's own to-do / routine blocks, not a Google Task (a to-do with a due
+// time). Counted the same in the Today card and Home's "events today" tile.
+export const isAppointment = (e: Busy) => !e.allDay && !e.plan && !e.calendarId?.startsWith("tasks~");
+
 const timedSpans = (events: Busy[]) =>
   events
     .filter((e) => e.busy && !e.allDay)
@@ -213,7 +217,10 @@ export function startChoices(free: { start: string; end: string }[], minutes: nu
 // Today at a glance: your events, your free stretches, and what to put in them (up to 4 suggestions).
 export function dayPlan(events: Busy[], work: Work[], now: Date, tz: string, hours?: Hours | null): DayPlan {
   const today = ymdIn(now, tz);
-  const spans = timedSpans(events).filter((s) => ymdIn(s.start, tz) === today);
+  const spans = events
+    .filter((e) => isAppointment(e) && ymdIn(new Date(e.start), tz) === today)
+    .map((e) => ({ title: e.title, start: new Date(e.start), end: new Date(e.end) }))
+    .sort((a, b) => +a.start - +b.start);
   const slots = freeByDay(events, now, tz, 1, 30, hours)[0].slots;
   // Counted from now, like What now? (the free stretches start at the next quarter hour, for booking).
   const q = 15 * MIN;

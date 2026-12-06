@@ -24,7 +24,7 @@ const deep = (c?: string) => c && `color-mix(in srgb, ${c} 70%, var(--ink))`;
 type Tile = { to: TileTarget; value: string; label: string; note?: string; sub?: [string, string]; tone?: string; ink?: string; art?: ReactNode; side?: ReactNode };
 function tile(k: TileKey, c: Counts | null): Tile {
   const n = (v?: number) => (v === undefined ? "–" : String(v)); // undefined: still loading (a tile just switched on)
-  const bar = (booked: boolean) => c?.busy && c.nowMin !== undefined ? <DayBar busy={c.busy} now={c.nowMin} booked={booked} /> : undefined;
+  const bar = (booked: boolean) => c?.busy && c.nowMin !== undefined ? <DayBar busy={c.busy} now={c.nowMin} day={c.day ?? [480, 1320]} booked={booked} /> : undefined;
   switch (k) {
     case "events": return { to: "calendar", value: n(c?.events), label: c?.events === 1 ? "event today" : "events today" };
     case "booked": return { to: "calendar", value: c ? hours(c.minutes) : "–", label: "booked today", art: bar(true) };
@@ -58,11 +58,11 @@ function tile(k: TileKey, c: Counts | null): Tile {
   }
 }
 
-// Today from 8 am to 8 pm (wider if events or now fall outside): busy events over it, a line at now. Free time: the
-// free part green; time booked: the busy part in the accent colour.
-function DayBar({ busy, now, booked }: { busy: [number, number][]; now: number; booked: boolean }) {
-  const from = Math.floor(Math.min(480, now, ...busy.map((b) => b[0])) / 60) * 60;
-  const to = Math.ceil(Math.max(1200, now, ...busy.map((b) => b[1])) / 60) * 60;
+// Today over your day's hours (About you; wider if events or now fall outside): busy events over it, a line at now.
+// Free time: the free part green; time booked: the busy part in the accent colour.
+function DayBar({ busy, now, day, booked }: { busy: [number, number][]; now: number; day: [number, number]; booked: boolean }) {
+  const from = Math.floor(Math.min(day[0], now, ...busy.map((b) => b[0])) / 60) * 60;
+  const to = Math.ceil(Math.max(day[1], now, ...busy.map((b) => b[1])) / 60) * 60;
   const at = (m: number) => `${((m - from) / (to - from)) * 100}%`;
   return (
     <span aria-hidden className="mt-2 block">
