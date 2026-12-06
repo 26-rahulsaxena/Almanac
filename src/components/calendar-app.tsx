@@ -1266,11 +1266,13 @@ export function CalendarApp({
             {priorityDetails}
           </Home>
         ) : wide && section === "mail" && !searching ? (
-          <div className="mx-auto max-w-6xl pb-24">
+          <div className="mx-auto max-w-6xl pb-24 xl:max-w-7xl">
             <h1 className="font-serif text-4xl">Email</h1>
-            <div className="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,24rem)] items-start gap-6">
+            {/* The two reply lists stacked on the right; from xl, side by side in columns of their own (the aside steps
+                aside), so neither leaves the other's column half empty. */}
+            <div className="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,24rem)] items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)_minmax(0,20rem)]">
               <div className="space-y-4">{mailFinds}</div>
-              <aside aria-label="Emails waiting for a reply" className="space-y-4">{replies}</aside>
+              <aside aria-label="Emails waiting for a reply" className="space-y-4 xl:contents">{replies}</aside>
             </div>
           </div>
         ) : (

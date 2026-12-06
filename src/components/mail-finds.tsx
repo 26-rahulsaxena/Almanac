@@ -28,7 +28,7 @@ const noChanges = () => () => {};
 const onComputer = () => matchMedia("(pointer: fine)").matches;
 // Write back to the sender, about the same subject. On a computer that's Gmail in the browser, in the inbox it came
 // to (a mailto: link there opens nothing unless a mail app is set up); on a phone, mailto: opens the mail app.
-const replyLink = (f: Find, to: string, computer: boolean) => {
+const replyLink = (f: { subject?: string; inbox?: string }, to: string, computer: boolean) => {
   const su = f.subject ? (/^re:/i.test(f.subject) ? f.subject : `Re: ${f.subject}`) : "";
   if (computer) return `https://mail.google.com/mail/?${new URLSearchParams({ ...(f.inbox && { authuser: f.inbox }), view: "cm", fs: "1", to, ...(su && { su }) })}`;
   return `mailto:${to}${su ? `?subject=${encodeURIComponent(su)}` : ""}`;
@@ -326,6 +326,7 @@ const WAIT_LISTS = [
 export function WaitingReplies({ version }: { version: number }) {
   const [list, setList] = useState<Waiting[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const computer = useSyncExternalStore(noChanges, onComputer, () => false);
 
   useEffect(() => {
     fetch("/api/mail?waiting=1")
@@ -373,10 +374,15 @@ export function WaitingReplies({ version }: { version: number }) {
                   <div className="min-w-0 flex-1 text-xs">
                     <p className="break-words font-medium text-ink">
                       <span className="font-normal text-muted">{l.who} </span>
-                      {w.to_name || w.to_email}
+                      {w.to_name.toLowerCase() !== w.to_email && w.to_name}
                       {w.role && <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium">{w.role}</span>}
                     </p>
-                    {w.to_name && w.to_email && w.to_name.toLowerCase() !== w.to_email && <p className="break-all text-muted">{w.to_email}</p>}
+                    {/* Their address writes to them straight away, about the same subject (as on Found in your email). */}
+                    {w.to_email && (
+                      <a href={replyLink({ subject: w.subject, inbox: w.account_email }, w.to_email, computer)} target={computer ? "_blank" : undefined} rel="noopener noreferrer" className="block break-all text-muted hover:text-ink hover:underline">
+                        {w.to_email}
+                      </a>
+                    )}
                   </div>
                 </div>
                 {w.snippet && <p className="mt-2 break-words rounded-xl border-l-[3px] border-accent bg-accent/10 px-3 py-2 text-xs italic text-ink/80">“{w.snippet}”</p>}
