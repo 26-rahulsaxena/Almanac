@@ -316,8 +316,9 @@ export function SkippedFinds({ version, waiting, onChange }: { version: number; 
 
 // "Waiting for your reply": emails to you that ask something and you haven't answered for a day; "Waiting for a
 // reply": emails you sent that asked something and have had no answer for 3 days (checked every few hours,
-// lib/follow-up.ts). Reply / Follow up opens the conversation in Gmail; No need takes it off the list.
-type Waiting = { id: string; thread_id: string; account_email: string; to_name: string; to_email: string; subject: string; sent_at: string; days: number; owed: boolean };
+// lib/follow-up.ts). Each shows who it's from or to (in a box, as on Found in your email) and Gmail's preview of it.
+// Reply / Follow up opens the conversation in Gmail; No need takes it off the list.
+type Waiting = { id: string; thread_id: string; account_email: string; to_name: string; to_email: string; subject: string; snippet: string | null; sent_at: string; days: number; owed: boolean; role?: string | null };
 const WAIT_LISTS = [
   { owed: true, id: "owed-title", title: "Waiting for your reply", hint: "Emails to you that asked something, not answered yet.", who: "From", act: "Reply", box: "all" },
   { owed: false, id: "waiting-title", title: "Waiting for a reply", hint: "Emails you sent that asked something, with no answer yet.", who: "To", act: "Follow up", box: "sent" },
@@ -357,15 +358,29 @@ export function WaitingReplies({ version }: { version: number }) {
       <ul className="mt-3 space-y-3 empty:hidden">
         <AnimatePresence initial={false}>
           {rows.map((w) => (
-            <motion.li key={w.id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-              <div className="flex flex-wrap items-start gap-x-3 gap-y-2 text-sm">
-                <div className="min-w-0 flex-1">
-                  <p className="break-words font-medium leading-snug">{w.subject || "(no subject)"}</p>
-                  <p className="mt-0.5 break-words text-xs text-muted">
-                    {l.who} {w.to_name || w.to_email} · <span className="font-semibold text-ink">{w.days} day{w.days === 1 ? "" : "s"} ago</span>
-                  </p>
+            <motion.li key={w.id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className={`overflow-hidden rounded-2xl border bg-paper text-sm shadow-sm ${w.role ? "border-accent/60" : "border-line"}`}>
+              {/* Each email in a box of its own, as on Found in your email (edged in accent when they're someone you marked
+                  important); the padding is inside so it folds away with the box. */}
+              <div className="p-4">
+                <p className="break-words font-medium leading-snug">{w.subject || "(no subject)"}</p>
+                <p className="mt-0.5 text-xs text-muted">
+                  <span className="font-semibold text-ink">{w.days} day{w.days === 1 ? "" : "s"} ago</span>
+                </p>
+                <div className="mt-2 flex items-center gap-2.5 rounded-xl border border-line bg-ink/[0.04] px-3 py-2">
+                  <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-accent/15 text-xs font-semibold text-ink">
+                    {(w.to_name || w.to_email).trim().charAt(0).toUpperCase() || "?"}
+                  </span>
+                  <div className="min-w-0 flex-1 text-xs">
+                    <p className="break-words font-medium text-ink">
+                      <span className="font-normal text-muted">{l.who} </span>
+                      {w.to_name || w.to_email}
+                      {w.role && <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium">{w.role}</span>}
+                    </p>
+                    {w.to_name && w.to_email && w.to_name.toLowerCase() !== w.to_email && <p className="break-all text-muted">{w.to_email}</p>}
+                  </div>
                 </div>
-                <div className="flex shrink-0 gap-1.5">
+                {w.snippet && <p className="mt-2 break-words rounded-xl border-l-[3px] border-accent bg-accent/10 px-3 py-2 text-xs italic text-ink/80">“{w.snippet}”</p>}
+                <div className="mt-2 flex gap-1.5">
                   <a
                     href={`https://mail.google.com/mail/u/${encodeURIComponent(w.account_email)}/#${l.box}/${w.thread_id}`}
                     target="_blank"

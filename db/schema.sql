@@ -424,6 +424,8 @@ alter table mail_waiting enable row level security;
 -- owed: an email to you that asks something, waiting for your reply (to_name / to_email are then its sender, sent_at
 -- when it came). Shown, not pushed.
 alter table mail_waiting add column if not exists owed boolean not null default false;
+-- snippet: Gmail's short preview of the email (its first words), shown under the subject.
+alter table mail_waiting add column if not exists snippet text;
 alter table users add column if not exists sent_checked_at timestamptz;
 -- Quiet during class: nudges (check-ins, lists, email finds, follow-ups) wait while a busy event is on, and go out
 -- when it ends. busy_until: the end of the event on now, kept by the minute job; held_pushes: what's waiting.

@@ -1,6 +1,6 @@
 // "Waiting for a reply": emails you sent that ask something and have had no answer for WAIT_DAYS; and "waiting for
 // your reply": emails to you that ask something and you haven't answered for OWE_DAYS. From Gmail's headers and its
-// short preview only (no AI, nothing of the email kept but its subject). Checked every few hours.
+// short preview only (no AI; kept: its subject and that preview). Checked every few hours.
 
 import { MAIL_READ } from "@/auth";
 import { sql } from "./db";
@@ -17,6 +17,9 @@ const EVERY_HOURS = 6;
 type Header = { name: string; value: string };
 type Msg = { id: string; threadId: string; internalDate: string; snippet?: string; payload?: { headers?: Header[] } };
 const INBOX = "in:inbox -category:promotions -category:social -category:updates -category:forums -from:me";
+// Gmail's preview comes HTML-escaped ("don&#39;t").
+const preview = (m: Msg) =>
+  (m.snippet ?? "").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").slice(0, 300);
 const head = (m: Msg, name: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? "";
 
 // Users due a look (reading mail switched on and Gmail allowed), claimed so two minute-jobs don't overlap.
@@ -59,8 +62,8 @@ async function followUser(userId: string) {
       const asks = !!toEmail && toEmail !== inbox.email.toLowerCase() && to.length <= 3 && asksSomething(head(m, "Subject"), m.snippet ?? "");
       const status = asks && !(await replied(inbox, m.threadId, +m.internalDate)) ? "waiting" : "answered";
       await sql`
-        insert into mail_waiting (user_id, message_id, thread_id, account_email, to_name, to_email, subject, sent_at, status)
-        values (${userId}, ${m.id}, ${m.threadId}, ${inbox.email}, ${senderName(first).slice(0, 120)}, ${toEmail ?? ""}, ${head(m, "Subject").slice(0, 200)}, ${new Date(+m.internalDate)}, ${status})
+        insert into mail_waiting (user_id, message_id, thread_id, account_email, to_name, to_email, subject, sent_at, status, snippet)
+        values (${userId}, ${m.id}, ${m.threadId}, ${inbox.email}, ${senderName(first).slice(0, 120)}, ${toEmail ?? ""}, ${head(m, "Subject").slice(0, 200)}, ${new Date(+m.internalDate)}, ${status}, ${preview(m)})
         on conflict do nothing`;
     }
     // New emails to you: waiting for your reply if a person wrote to you (not a list or a whole group) asking
@@ -73,8 +76,8 @@ async function followUser(userId: string) {
       const asks = !!fromEmail && fromEmail !== inbox.email.toLowerCase() && toMe && recipients(head(m, "To"), head(m, "Cc")).length <= 3 && !skip({ headers: m.payload?.headers }) && asksSomething(head(m, "Subject"), m.snippet ?? "");
       const status = asks && !(await replied(inbox, m.threadId, +m.internalDate, true)) ? "waiting" : "answered";
       await sql`
-        insert into mail_waiting (user_id, message_id, thread_id, account_email, to_name, to_email, subject, sent_at, status, owed, notified_at)
-        values (${userId}, ${m.id}, ${m.threadId}, ${inbox.email}, ${senderName(from).slice(0, 120)}, ${fromEmail ?? ""}, ${head(m, "Subject").slice(0, 200)}, ${new Date(+m.internalDate)}, ${status}, true, now())
+        insert into mail_waiting (user_id, message_id, thread_id, account_email, to_name, to_email, subject, sent_at, status, owed, notified_at, snippet)
+        values (${userId}, ${m.id}, ${m.threadId}, ${inbox.email}, ${senderName(from).slice(0, 120)}, ${fromEmail ?? ""}, ${head(m, "Subject").slice(0, 200)}, ${new Date(+m.internalDate)}, ${status}, true, now(), ${preview(m)})
         on conflict do nothing`;
     }
     // Still waiting from an earlier look: has a reply come since (from them, or from you for the ones you owe)?
@@ -103,10 +106,22 @@ async function replied(inbox: GoogleAccount & { email: string }, threadId: strin
   return byMe ? youReplied(thread, at, inbox.email) : answered(thread, at, inbox.email);
 }
 
-// The Email tab's lists: still waiting, oldest first. owed: waiting for your reply (to_name is who wrote).
-export const waitingReplies = (userId: string) =>
-  sql<{ id: string; thread_id: string; account_email: string; to_name: string; to_email: string; subject: string; sent_at: Date; days: number; owed: boolean }[]>`
-    select id, thread_id, account_email, to_name, to_email, subject, sent_at, owed,
-      greatest(1, floor(extract(epoch from now() - sent_at) / 86400))::int as days
-    from mail_waiting
-    where user_id = ${userId} and status = 'waiting' order by sent_at`;
+// The Email tab's lists: still waiting, someone you marked important first (role), then oldest first. owed: waiting
+// for your reply (to_name is who wrote).
+export async function waitingReplies(userId: string) {
+  const rows = await sql<{ id: string; message_id: string; thread_id: string; account_email: string; to_name: string; to_email: string; subject: string; snippet: string | null; sent_at: Date; days: number; owed: boolean; role: string | null }[]>`
+    select w.id, w.message_id, w.thread_id, w.account_email, w.to_name, w.to_email, w.subject, w.snippet, w.sent_at, w.owed, p.role,
+      greatest(1, floor(extract(epoch from now() - w.sent_at) / 86400))::int as days
+    from mail_waiting w
+      left join people p on p.user_id = w.user_id and p.email = lower(w.to_email) and p.role is not null
+    where w.user_id = ${userId} and w.status = 'waiting' order by p.role is null, w.sent_at`;
+  // Kept before previews were: read each one's from Gmail once ("" if the email is gone).
+  for (const w of rows.filter((r) => r.snippet === null)) {
+    const [inbox] = await sql<GoogleAccount[]>`select id, is_main as main from google_accounts where user_id = ${userId} and email = ${w.account_email} and broken_at is null`;
+    if (!inbox) continue;
+    const m = await googleAs<Msg>(inbox, `${GMAIL}/messages/${w.message_id}?format=minimal`).catch(() => null);
+    w.snippet = m ? preview(m) : "";
+    await sql`update mail_waiting set snippet = ${w.snippet} where id = ${w.id}`;
+  }
+  return rows;
+}
