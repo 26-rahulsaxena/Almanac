@@ -198,6 +198,20 @@ export function CalendarApp({
   const [addCal, setAddCal] = useState(false); // how to add a calendar from another Google account
   const [away, setAway] = useState<AwayKind | null>(null); // the out of office / focus time pop-up
   const wide = useWide();
+  // Pinned: on wide screens the Calendar drawer stays open beside the calendar, which makes room for it (saved on this device).
+  const [pinned, setPinned] = useState(() => {
+    try {
+      return localStorage.calPinned === "1";
+    } catch {
+      return false;
+    }
+  });
+  const pin = (on: boolean) => {
+    setPinned(on);
+    try {
+      localStorage.calPinned = on ? "1" : "";
+    } catch {}
+  };
   // Email finds waiting: behind the header's mail button on wide screens, the Email tab on phones (both with a count).
   const [mailCount, setMailCount] = useState<number | null>(null); // null: not known yet
   const [mailFailed, setMailFailed] = useState(false); // no connection: say so, rather than "Checking…" for ever
@@ -351,6 +365,8 @@ export function CalendarApp({
 
   const q = query.trim();
   const searching = q.length >= 2;
+  const docked = mounted && wide && pinned && (section === "calendar" || searching);
+  const calOpen = calMenu || docked;
   useEffect(() => {
     if (!searching) return;
     const t = setTimeout(() => {
@@ -838,7 +854,7 @@ export function CalendarApp({
   }, [found]);
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className={`flex flex-1 flex-col ${docked ? "pr-[22rem]" : ""}`}>
       <header className="sticky top-0 z-20 border-b border-line bg-paper/85 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="flex w-full items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-1 lg:flex-none lg:gap-2">
@@ -1106,22 +1122,44 @@ export function CalendarApp({
         {/* The Calendar page's drawer, from the right: how the calendar shows (view, which calendars, categories)
             and the week in review. Opened from the sliders button by the date. The ☰ menu holds only accounts. */}
         <AnimatePresence>
-          {calMenu && (
+          {calMenu && !docked && (
             <motion.div key="cal-scrim" className="fixed inset-0 z-40 bg-ink/25" onClick={() => setCalMenu(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} aria-hidden />
           )}
         </AnimatePresence>
         <motion.aside
           aria-label="Calendar view"
-          inert={!calMenu}
+          inert={!calOpen}
           initial={false}
-          animate={{ x: calMenu ? 0 : "105%" }}
+          animate={{ x: calOpen ? 0 : "105%" }}
           transition={{ type: "spring", damping: 32, stiffness: 340 }}
-          onKeyDown={(e) => e.key === "Escape" && setCalMenu(false)}
-          className="fixed inset-y-0 right-0 z-50 w-[min(22rem,88vw)] overflow-y-auto border-l border-line bg-paper px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] shadow-2xl"
+          onKeyDown={(e) => e.key === "Escape" && !docked && setCalMenu(false)}
+          className={`fixed inset-y-0 right-0 z-50 w-[min(22rem,88vw)] overflow-y-auto border-l border-line bg-paper px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] ${docked ? "z-30" : "shadow-2xl"}`}
         >
           <div className="mb-4 flex items-center justify-between">
-            <span className="font-serif text-2xl">Calendar</span>
-            <button type="button" onClick={() => setCalMenu(false)} aria-label="Close" className="grid size-10 place-items-center rounded-full text-muted hover:bg-ink/5 hover:text-ink">
+            <span className="mr-auto font-serif text-2xl">Calendar</span>
+            {mounted && wide && (
+              <button
+                type="button"
+                aria-pressed={pinned}
+                onClick={() => pin(!pinned)}
+                aria-label={pinned ? "Unpin: close it like a menu again" : "Pin: keep it open beside the calendar"}
+                title={pinned ? "Unpin" : "Pin open"}
+                className={`grid size-10 place-items-center rounded-full ${pinned ? "bg-ink text-paper" : "text-muted hover:bg-ink/5 hover:text-ink"}`}
+              >
+                <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Z" />
+                </svg>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setCalMenu(false);
+                pin(false);
+              }}
+              aria-label="Close"
+              className="grid size-10 place-items-center rounded-full text-muted hover:bg-ink/5 hover:text-ink"
+            >
               ✕
             </button>
           </div>

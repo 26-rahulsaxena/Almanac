@@ -64,9 +64,10 @@ export function LiquidBlob({ target, className }: { target: HTMLElement | null; 
     };
     place(placed.current);
     placed.current = true;
-    const onResize = () => place(false);
-    addEventListener("resize", onResize);
-    return () => removeEventListener("resize", onResize);
+    // Its parent, not the window: a pinned drawer also narrows the page without the window changing.
+    const seen = new ResizeObserver(() => place(false));
+    seen.observe(parent);
+    return () => seen.disconnect();
   }, [target, calm, left, right, top, height, rest]);
 
   if (!target) return null;
