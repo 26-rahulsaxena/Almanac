@@ -1,7 +1,7 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import type { Cal, Ev } from "@/lib/calendar";
+import type { Cal, Ev, Reply } from "@/lib/calendar";
 import { CATEGORIES } from "@/lib/categories";
 import {
   fromPreset,
@@ -123,12 +123,13 @@ type Props = {
   onClose: () => void;
   onSave: (input: SaveInput) => Promise<void>;
   onDelete: (scope?: Scope, sendUpdates?: SendUpdates) => void;
+  onReply: (status: Reply) => Promise<void>;
 };
 
 const field = "w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm focus:border-ink/40 focus:outline-none";
 const label = "font-mono text-[10px] uppercase tracking-[0.18em] text-muted";
 
-export function EventPanel({ initial, event, calendars, priority, onDeadline, onClose, onSave, onDelete }: Props) {
+export function EventPanel({ initial, event, calendars, priority, onDeadline, onClose, onSave, onDelete, onReply }: Props) {
   const [f, setF] = useState(initial);
   // undefined while the series rule loads; null when the event doesn't repeat
   const [originalRule, setOriginalRule] = useState<string | null | undefined>(event?.recurringEventId ? undefined : null);
@@ -152,6 +153,20 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
   const guests = f.attendees.filter((a) => !a.self);
   const isNew = (a: Attendee) => !before.some((b) => b.email.toLowerCase() === a.email.toLowerCase());
   const removed = before.filter((b) => !f.attendees.some((a) => a.email.toLowerCase() === b.email.toLowerCase()));
+  // Invited by someone else: you answer Going? here, as in Google Calendar.
+  const me = event && !event.isOrganizer && !readOnly ? f.attendees.find((a) => a.self) : undefined;
+  async function answer(status: Reply) {
+    const was = me?.responseStatus;
+    const mine = (s?: Attendee["responseStatus"]) => (x: Form) => ({ ...x, attendees: x.attendees.map((a) => (a.self ? { ...a, responseStatus: s } : a)) });
+    setError(null);
+    setF(mine(status));
+    try {
+      await onReply(status);
+    } catch (err) {
+      setF(mine(was));
+      setError(`Couldn't send your answer. ${(err as Error).message}`);
+    }
+  }
   // Any save that involves guests asks before Google may email anyone.
   const asksToSend = canEditGuests && (guests.length > 0 || before.length > 0);
 
@@ -500,6 +515,28 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
                     <option key={p.email} value={p.email} label={p.name || undefined} />
                   ))}
                 </datalist>
+              )}
+              {me && (
+                <div role="group" aria-label="Going?" className="flex items-center gap-2 rounded-lg border border-line px-3 py-2">
+                  <span className="mr-auto text-sm">Going?</span>
+                  {(
+                    [
+                      ["accepted", "Yes"],
+                      ["declined", "No"],
+                      ["tentative", "Maybe"],
+                    ] as const
+                  ).map(([s, word]) => (
+                    <button
+                      key={s}
+                      type="button"
+                      aria-pressed={me.responseStatus === s}
+                      onClick={() => answer(s)}
+                      className={`rounded-full px-3 py-1 text-sm ${me.responseStatus === s ? "bg-ink text-paper" : "border border-line hover:bg-ink/5"}`}
+                    >
+                      {word}
+                    </button>
+                  ))}
+                </div>
               )}
               <ul className="space-y-1.5">
                 <AnimatePresence initial={false}>

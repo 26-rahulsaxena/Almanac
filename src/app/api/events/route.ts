@@ -1,5 +1,5 @@
 import { auth } from "@/auth";
-import { deleteTask, getMaster, listEvents, saveTask, TASKS } from "@/lib/calendar";
+import { deleteTask, getMaster, listEvents, reply, saveTask, TASKS, type Reply } from "@/lib/calendar";
 import { sql } from "@/lib/db";
 import { gcal, ReauthError } from "@/lib/google";
 import { planDelete, planSave } from "@/lib/recurrence";
@@ -77,6 +77,22 @@ async function write(req: Request, kind: "save" | "delete") {
       });
     }
     await forget();
+    return Response.json({ ok: true });
+  });
+}
+
+// PATCH /api/events {calendarId, id, status} → your answer to an invitation: "accepted", "tentative" or "declined".
+export async function PATCH(req: Request) {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) return Response.json({ error: "signin" }, { status: 401 });
+  const b = (await req.json().catch(() => null)) as { calendarId?: unknown; id?: unknown; status?: unknown } | null;
+  const ok = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+  if (!b || !ok(b.calendarId, 300) || b.calendarId.startsWith(TASKS) || !ok(b.id, 1024) || !["accepted", "tentative", "declined"].includes(b.status as string)) {
+    return Response.json({ error: "Invalid request" }, { status: 400 });
+  }
+  return withGoogle(async () => {
+    await reply(userId, b.calendarId as string, b.id as string, b.status as Reply);
     return Response.json({ ok: true });
   });
 }

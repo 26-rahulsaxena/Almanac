@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExt
 import { doneEventKeys, setActiveAccounts, setHomeTiles, setCalendarColor, setHiddenCalendars, setRemovedCalendars, type AlertStages, type MailState } from "@/app/actions";
 import { appHasWidget, saveAgenda } from "@/lib/android-app";
 import { GoogleSignIn } from "./google-sign-in";
-import type { Cal, Ev } from "@/lib/calendar";
+import type { Cal, Ev, Reply } from "@/lib/calendar";
 import type { Account, LinkResult } from "@/lib/accounts";
 import { CATEGORIES, categoryHex } from "@/lib/categories";
 import type { DeleteInput, SaveInput, Scope, SendUpdates } from "@/lib/recurrence";
@@ -83,7 +83,7 @@ function useNow() {
 
 const UNDO_MS = 6000;
 
-async function send(method: "POST" | "DELETE", body: object, keepalive = false) {
+async function send(method: "POST" | "DELETE" | "PATCH", body: object, keepalive = false) {
   const r = await fetch("/api/events", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive });
   if (r.ok) return;
   const error = (await r.json().catch(() => null))?.error;
@@ -505,6 +505,13 @@ export function CalendarApp({
       mutate((evs) => evs.map((e) => (e.id === input.id && e.calendarId === input.calendarId ? { ...e, ...changed } : e)));
     }
     setPanel(null);
+    setGen((g) => g + 1);
+  }
+
+  // Going? Yes / No / Maybe on an invitation: the panel stays open; the block shows the answer straight away.
+  async function replyEvent(e: Ev, status: Reply) {
+    await send("PATCH", { calendarId: e.calendarId, id: e.id, status });
+    mutate((evs) => evs.map((x) => (x.id === e.id && x.calendarId === e.calendarId ? { ...x, attendees: x.attendees?.map((a) => (a.self ? { ...a, responseStatus: status } : a)) } : x)));
     setGen((g) => g + 1);
   }
 
@@ -1542,6 +1549,7 @@ export function CalendarApp({
             onDeadline={(deadline) => priorityAction({ calendarId: panel.event!.calendarId, eventId: panel.event!.id }, { action: "deadline", deadline })}
             onClose={() => setPanel(null)}
             onSave={saveEvent}
+            onReply={(status) => replyEvent(panel.event!, status)}
             onDelete={(scope, send) => scheduleDelete(panel.event!, scope, send)}
           />
         )}

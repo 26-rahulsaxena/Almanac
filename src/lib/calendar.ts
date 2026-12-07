@@ -221,7 +221,7 @@ export async function listEvents(userId: string, calendarIds: string[], from: st
     maxResults: query ? "50" : "2500",
     fields:
       "items(id,iCalUID,summary,description,start,end,recurringEventId,originalStartTime,location,transparency,colorId," +
-      "attendees(email,displayName,responseStatus,self,organizer),hangoutLink,organizer(self),reminders,extendedProperties(private),eventType)",
+      "attendees(email,displayName,responseStatus,self,organizer),hangoutLink,organizer(email,self),reminders,extendedProperties(private),eventType)",
   });
   if (query) q.set("q", query);
   const lists = await Promise.all(
@@ -247,7 +247,8 @@ export async function listEvents(userId: string, calendarIds: string[], from: st
             description: e.description,
             attendees: e.attendees,
             meetLink: e.hangoutLink,
-            isOrganizer: e.organizer?.self ?? true,
+            // Google leaves "self" out when it is false; organizer.email is always sent, so the object is there.
+            isOrganizer: e.organizer ? !!e.organizer.self : true,
             reminders: e.reminders?.useDefault === false ? (e.reminders.overrides ?? []) : undefined,
             plan: e.extendedProperties?.private?.almanacPlan || undefined,
             prep: e.extendedProperties?.private?.almanacPrep || undefined,
@@ -287,6 +288,19 @@ export function getMaster(userId: string, calendarId: string, id: string) {
     `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(id)}?fields=start,end,recurrence,conferenceData`,
   );
 }
+
+// Your answer to an invitation (Going? Yes / No / Maybe), for this one event. Google takes the whole guest list but
+// changes only your own entry, so the list is read first. No email from us: the organiser sees it in Google Calendar.
+export async function reply(userId: string, calendarId: string, id: string, status: Reply) {
+  const path = `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(id)}`;
+  const { attendees = [] } = await gcal<{ attendees?: Attendee[] }>(userId, `${path}?fields=attendees`);
+  await gcal(userId, `${path}?fields=id`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ attendees: attendees.map((a) => (a.self ? { ...a, responseStatus: status } : a)) }),
+  });
+}
+export type Reply = "accepted" | "tentative" | "declined";
 
 // Out of office / focus time: Google's own kinds (work or school accounts), or the busy block Almanac makes on personal Gmail.
 function awayOf(e: GEvent): Ev["away"] {
