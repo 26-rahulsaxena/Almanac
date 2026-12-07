@@ -9,10 +9,12 @@ import { attachAccount, linkDone, LINK_COOKIE, readTicket } from "@/lib/accounts
 // calendar.ts), and read Gmail ("Read my email": meetings, calls and deadlines in new mail). All on one Google screen,
 // at sign-in and when adding another account; Google lets people untick Gmail or Tasks there, and then Settings
 // offers Allow later. Nothing else from the Google account.
-// Free/busy is computed from the events we already read, so the separate free/busy scope isn't needed.
+// Your own free time is computed from the events we already read. calendar.freebusy is only for Find a time: when your
+// guests are busy (find-time.ts). Google answers that only for calendars you can see (same organisation, or shared).
 // Read only. Accounts that allowed gmail.modify for the old inbox still read with it; MAIL_READ matches either, in SQL like.
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 export const MAIL_READ = "%/auth/gmail.%";
+export const FREEBUSY_SCOPE = "https://www.googleapis.com/auth/calendar.freebusy";
 const scope = [
   "openid",
   "email",
@@ -20,6 +22,7 @@ const scope = [
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/tasks",
+  FREEBUSY_SCOPE,
   GMAIL_SCOPE,
 ].join(" ");
 export const withGmail = { scope }; // shortcut: the same as the default now; kept for Settings' Connect Gmail and the app

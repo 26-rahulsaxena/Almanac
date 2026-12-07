@@ -24,6 +24,7 @@ import { describeReminder } from "@/lib/reminders";
 import { SeverityChip } from "./priorities-panel";
 import { addDays, parseWhen } from "@/lib/time";
 import { useDialog } from "./use-dialog";
+import { FindTime } from "./find-time";
 import { Select } from "./select";
 import { TimeWheel } from "./time-wheel";
 
@@ -137,6 +138,7 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
   const [error, setError] = useState<string | null>(null);
   const [guestText, setGuestText] = useState("");
   const [copied, setCopied] = useState(false);
+  const [people, setPeople] = useState<{ email: string; name: string }[]>([]);
   const ref = useDialog<HTMLDivElement>(onClose);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
 
@@ -162,8 +164,18 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
     setError(bad.length ? `“${bad[0]}” isn't an email address.` : null);
   }
   const startDate = new Date(`${f.date}T${f.allDay ? "00:00" : f.startTime}`);
+  const length = Math.round((+new Date(`${f.endDate}T${f.endTime}`) - +startDate) / 60_000);
   const rule = toRRule(fromPreset(f.preset, startDate, f.custom), f.allDay);
   const phone = window.matchMedia("(max-width: 639px)").matches;
+
+  // Everyone Almanac knows of, to find a guest by name.
+  useEffect(() => {
+    if (!canEditGuests) return;
+    fetch("/api/people?all=1")
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setPeople)
+      .catch(() => {});
+  }, [canEditGuests]);
 
   useEffect(() => {
     if (!event?.recurringEventId) return;
@@ -464,7 +476,13 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
                   inputMode="email"
                   autoComplete="off"
                   value={guestText}
-                  onChange={(e) => setGuestText(e.target.value)}
+                  list="guest-people"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    // Picked from the list: add them straight away.
+                    if (people.some((p) => p.email === v)) addGuests(v);
+                    else setGuestText(v);
+                  }}
                   onKeyDown={(e) => {
                     if (["Enter", ",", " ", ";"].includes(e.key)) {
                       e.preventDefault();
@@ -472,9 +490,16 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
                     }
                   }}
                   onBlur={() => guestText && addGuests(guestText)}
-                  placeholder="Add guests by email, then press Enter"
+                  placeholder="Search people or type an email, then press Enter"
                   className={field}
                 />
+              )}
+              {canEditGuests && (
+                <datalist id="guest-people">
+                  {people.map((p) => (
+                    <option key={p.email} value={p.email} label={p.name || undefined} />
+                  ))}
+                </datalist>
               )}
               <ul className="space-y-1.5">
                 <AnimatePresence initial={false}>
@@ -511,6 +536,14 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
                 </AnimatePresence>
               </ul>
               {guests.length > 0 && <p className="text-xs text-muted">{rsvpSummary(guests)}</p>}
+              {canEditGuests && !f.allDay && guests.length > 0 && (
+                <FindTime
+                  emails={guests.map((g) => g.email.toLowerCase())}
+                  date={f.date}
+                  minutes={length > 0 && length <= 720 ? length : 60}
+                  onPick={(start, end) => setF((x) => ({ ...x, date: ymd(start), startTime: hhmm(start), endDate: ymd(end), endTime: hhmm(end) }))}
+                />
+              )}
               {!canEditGuests && !readOnly && event && <p className="text-xs text-muted">Only the organiser can change the guest list.</p>}
             </div>
 

@@ -8,10 +8,14 @@ import { me } from "@/lib/planner";
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 
-// GET /api/people → the people you marked important.
-export async function GET() {
+// GET /api/people → the people you marked important. ?all=1 → everyone Almanac knows of (important or found by
+// Scan my email), to search by name when adding guests.
+export async function GET(req: Request) {
   const u = await me((await auth())?.user?.id);
   if (!u) return fail("signin", 401);
+  if (new URL(req.url).searchParams.get("all") === "1") {
+    return Response.json(await sql`select email, name from people where user_id = ${u.id} and not hidden order by role is null, name, email limit 500`);
+  }
   return Response.json(await importantPeople(u.id));
 }
 
