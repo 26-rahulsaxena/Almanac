@@ -32,7 +32,7 @@ export async function scanPeople(userId: string): Promise<Suggestion[]> {
   if (!inboxes.length) throw new Error("gmail");
   const mine = new Set((await sql<{ email: string }[]>`select email from google_accounts where user_id = ${userId}`).map((a) => a.email.toLowerCase()));
   const found = new Map<string, Tally>();
-  const headers = ["From", "To", "Cc", "List-Unsubscribe", "Precedence"].map((h) => `&metadataHeaders=${h}`).join("");
+  const headers = ["From", "To", "Cc", "List-Unsubscribe", "Precedence", "Auto-Submitted"].map((h) => `&metadataHeaders=${h}`).join("");
   for (const a of inboxes) {
     const ids = (
       await Promise.all(

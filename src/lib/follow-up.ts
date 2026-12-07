@@ -77,7 +77,7 @@ async function followUser(userId: string) {
     // New emails to you: waiting for your reply if a person wrote to you (not a list or a whole group) asking
     // something, and you haven't answered. Not pushed (notified_at set): shown on Home and the Email tab.
     for (const id of added.filter((i) => !sentIds.includes(i))) {
-      const m = await googleAs<Msg>(inbox, `${GMAIL}/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=List-Unsubscribe&metadataHeaders=Precedence`);
+      const m = await googleAs<Msg>(inbox, `${GMAIL}/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=List-Unsubscribe&metadataHeaders=Precedence&metadataHeaders=Auto-Submitted`);
       const from = head(m, "From");
       const fromEmail = senderEmail(from);
       const toMe = head(m, "To").toLowerCase().includes(inbox.email.toLowerCase());

@@ -11,6 +11,8 @@ describe("which mail is skipped", () => {
   it("skips newsletters, automated senders and calendar invites", () => {
     expect(skip(mail("Sale!", [{ name: "List-Unsubscribe", value: "<mailto:x>" }]))).toBe(true);
     expect(skip(mail("Code 1234", [{ name: "From", value: "no-reply@bank.com" }]))).toBe(true);
+    expect(skip(mail("Card used", [{ name: "From", value: "cards@bank.com" }, { name: "Auto-Submitted", value: "auto-generated" }]))).toBe(true);
+    expect(skip(mail("Hi", [{ name: "From", value: "a@b.com" }, { name: "Auto-Submitted", value: "no" }]))).toBe(false);
     expect(skip({ mimeType: "multipart/mixed", parts: [mail("Invite"), { mimeType: "text/calendar" }] })).toBe(true);
   });
 });
