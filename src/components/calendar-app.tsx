@@ -367,7 +367,13 @@ export function CalendarApp({
   const searching = q.length >= 2;
   const docked = mounted && wide && pinned && (section === "calendar" || searching);
   const calOpen = calMenu || docked;
-  // Pinned, the drawer starts under the header, so the header and its buttons stay in view.
+  // The drawer belongs to the Calendar page: going to Home or Mail closes it (pinned, it comes back with the calendar).
+  const [calPage, setCalPage] = useState(section);
+  if (calPage !== section) {
+    setCalPage(section);
+    setCalMenu(false);
+  }
+  // The drawer starts under the header, so the header and its buttons stay in view.
   const headerRef = useRef<HTMLElement>(null);
   const [headerH, setHeaderH] = useState(0);
   useEffect(() => {
@@ -1134,7 +1140,7 @@ export function CalendarApp({
             and the week in review. Opened from the sliders button by the date. The ☰ menu holds only accounts. */}
         <AnimatePresence>
           {calMenu && !docked && (
-            <motion.div key="cal-scrim" className="fixed inset-0 z-40 bg-ink/25" onClick={() => setCalMenu(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} aria-hidden />
+            <motion.div key="cal-scrim" className="fixed inset-0 z-40 bg-ink/25" style={{ top: headerH }} onClick={() => setCalMenu(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} aria-hidden />
           )}
         </AnimatePresence>
         <motion.aside
@@ -1144,7 +1150,7 @@ export function CalendarApp({
           animate={{ x: calOpen ? 0 : "105%" }}
           transition={{ type: "spring", damping: 32, stiffness: 340 }}
           onKeyDown={(e) => e.key === "Escape" && !docked && setCalMenu(false)}
-          style={docked ? { top: headerH } : undefined}
+          style={{ top: headerH }} // below the header, so its buttons stay in reach
           className={`fixed inset-y-0 right-0 w-[min(22rem,88vw)] overflow-y-auto border-l border-line bg-paper px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] ${docked ? "z-10" : "z-50 shadow-2xl"}`}
         >
           <div className="mb-4 flex items-center justify-between">
