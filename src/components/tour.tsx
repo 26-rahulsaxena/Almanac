@@ -37,6 +37,17 @@ const IDEAS = [
     ),
   },
   {
+    title: "It reads your email for you",
+    text: "Meetings, deadlines and requests in your email become to-dos. Tap a sender’s group to fix it, or stop their mail.",
+    art: (
+      <>
+        <rect x="8" y="16" width="48" height="34" rx="7" {...s} />
+        <path d="m10 20 22 16 22-16" {...s} />
+        <circle cx="52" cy="16" r="6" fill="var(--accent)" stroke="var(--surface)" strokeWidth="2" />
+      </>
+    ),
+  },
+  {
     title: "It won’t let you forget",
     text: "Reminders keep coming until it’s done, even when the app is closed.",
     art: (
@@ -49,7 +60,7 @@ const IDEAS = [
   },
 ];
 
-// "How it works": the four main ideas on one page. First screen of the Welcome, and in Settings → General.
+// "How it works": the main ideas on one page. First screen of the Welcome, and in Settings → General.
 export function HowItWorks() {
   return (
     <ul className="space-y-4">
