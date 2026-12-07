@@ -119,7 +119,7 @@ export function FilterBar<T>({ filters, id }: { filters: ReturnType<typeof useFi
           );
         })}
         {active.length > 1 && (
-          <button type="button" onClick={clear} className="h-8 shrink-0 px-1 text-xs text-muted underline hover:text-ink">
+          <button type="button" onClick={clear} className="chip h-8 shrink-0 px-3 text-muted hover:text-ink">
             Clear all
           </button>
         )}

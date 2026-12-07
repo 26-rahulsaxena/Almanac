@@ -3,6 +3,11 @@
 /* Dark mode follows the .dark class on <html> (set by the theme toggle or the OS setting). */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* A small text action (Change, Show all, Try again…): a little pill, so it reads as a button, never underlined text. */
+@utility chip {
+  @apply inline-flex items-center rounded-full border border-line px-2.5 py-0.5 text-xs font-medium transition-colors hover:border-ink/40 hover:bg-ink/5 disabled:opacity-50;
+}
+
 /* Design direction "Almanac": warm paper, ink, and one vermilion thread for "now" and alerts.
    Spacing uses Tailwind's 4px scale; never add one-off pixel values. */
 :root {

@@ -176,7 +176,7 @@ export function Settings(props: {
           <>
             <p className="text-sm">Calendars from all of them show together in Almanac, and you can change their events here.</p>
             <GoogleAccounts accounts={props.accounts} linked={props.linked} />
-            <button type="button" onClick={props.onShareHelp} className="mt-2 text-xs text-muted underline-offset-2 hover:text-ink hover:underline">
+            <button type="button" onClick={props.onShareHelp} className="chip mt-2 text-muted hover:text-ink">
               Can&rsquo;t add one? Share a single calendar instead
             </button>
           </>

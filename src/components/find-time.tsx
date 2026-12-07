@@ -58,7 +58,7 @@ export function FindTime({ emails, date, minutes, onPick }: { emails: string[]; 
           Only your own free time counts for now.{" "}
           <button
             type="button"
-            className="underline hover:text-ink"
+            className="chip text-ink"
             onClick={() => (isAndroidApp() ? (listenForAppSignIn(), startAppSignIn()) : signInWithGoogle())}
           >
             Allow Almanac to see when guests are free
@@ -190,7 +190,7 @@ export function ComparePeople({ emails, setEmails, people, nameOf, data, loading
               : "See when someone is busy, beside your own events.")}
       </p>
       {data?.allow && (
-        <button type="button" className="mt-1 px-3 text-left text-xs underline" onClick={() => (isAndroidApp() ? (listenForAppSignIn(), startAppSignIn()) : signInWithGoogle())}>
+        <button type="button" className="chip mx-3 mt-1 text-left" onClick={() => (isAndroidApp() ? (listenForAppSignIn(), startAppSignIn()) : signInWithGoogle())}>
           Allow Almanac to see when others are free (Google asks once)
         </button>
       )}

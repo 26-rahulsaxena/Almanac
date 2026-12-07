@@ -468,7 +468,7 @@ export function TodayCard({ version, onCalendarChange, waiting, inDialog, skip, 
                   aria-expanded={choosing === b.start}
                   aria-label={`${time(b.start)}. Pick another time for “${b.title}”`}
                   onClick={() => setChoosing(choosing === b.start ? null : b.start)}
-                  className="w-16 shrink-0 pt-0.5 text-left font-mono text-xs text-accent underline decoration-accent/50 decoration-dotted underline-offset-4 hover:opacity-80"
+                  className="chip w-20 shrink-0 justify-center px-0 font-mono text-accent"
                 >
                   {time(b.start)}
                 </button>

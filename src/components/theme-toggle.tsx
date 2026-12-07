@@ -146,7 +146,7 @@ export function LookSettings() {
           </p>
           <HueSlider label="Colour" value={emberHue} onChange={hue} />
           {emberHue !== 44 && (
-            <button type="button" onClick={() => hue(44)} className="mt-2 text-xs text-muted underline hover:text-ink">
+            <button type="button" onClick={() => hue(44)} className="chip mt-2 text-muted hover:text-ink">
               Back to orange
             </button>
           )}

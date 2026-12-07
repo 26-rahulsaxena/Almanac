@@ -60,7 +60,7 @@ export function Suggestions({ version, onCalendarChange }: { version: number; on
           Almanac suggests
         </h2>
         {list.length > 1 && (
-          <button type="button" disabled={!!busy} onClick={() => answer("all", { all: true, action: "approve" }, true)} className="shrink-0 text-xs font-medium text-accent hover:underline disabled:opacity-50">
+          <button type="button" disabled={!!busy} onClick={() => answer("all", { all: true, action: "approve" }, true)} className="chip shrink-0 text-accent">
             {busy === "all" ? "Approving…" : `Approve all ${list.length}`}
           </button>
         )}

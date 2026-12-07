@@ -104,7 +104,7 @@ export function PrioritiesPanel({ items, onAction, onOrder: saveOrder }: Props) 
               {ordered && onOrder && (
                 <>
                   {" · "}
-                  <button type="button" onClick={() => onOrder([], true)} className="underline hover:text-ink">
+                  <button type="button" onClick={() => onOrder([], true)} className="chip hover:text-ink">
                     Back to date order
                   </button>
                 </>
@@ -401,7 +401,7 @@ function Card({ p, onAction, grip }: { p: Priority; onAction: (a: PriorityAction
         )}
 
         {p.status === "done" ? (
-          <button type="button" disabled={busy} onClick={() => act({ action: "open" })} className={`${btn} mt-2 text-muted underline hover:text-ink`}>
+          <button type="button" disabled={busy} onClick={() => act({ action: "open" })} className="chip mt-2 text-muted hover:text-ink">
             Undo
           </button>
         ) : (
@@ -435,7 +435,7 @@ function Card({ p, onAction, grip }: { p: Priority; onAction: (a: PriorityAction
                   {p.chosen && (
                     <>
                       {" · "}
-                      <button type="button" disabled={busy} onClick={() => act({ action: "severity", severity: null }).then(() => setPicking(false))} className="underline hover:text-ink">
+                      <button type="button" disabled={busy} onClick={() => act({ action: "severity", severity: null }).then(() => setPicking(false))} className="chip hover:text-ink">
                         Use suggestion
                       </button>
                     </>

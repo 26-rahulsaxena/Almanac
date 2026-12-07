@@ -201,7 +201,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
               )}
               <p className="mt-2 flex gap-3 text-xs">
                 {!asked && (
-                  <button type="button" aria-expanded={choose} onClick={flip} className="font-medium text-accent hover:underline">
+                  <button type="button" aria-expanded={choose} onClick={flip} className="chip text-accent">
                     {choose ? "Keep Almanac's time" : f.end_at ? "Change time" : "Change date"}
                   </button>
                 )}
@@ -621,7 +621,7 @@ function OlderMail() {
           {busy ? (waiting ? "Waiting a moment for the AI…" : `Reading… ${Math.min(pages * 8, 30)} emails so far`) : done ? "Read them again" : "Read older emails"}
         </button>
         {busy && (
-          <button type="button" onClick={() => stop.current?.abort()} className="rounded-full px-3 py-2 text-sm text-accent underline-offset-2 hover:underline">
+          <button type="button" onClick={() => stop.current?.abort()} className="rounded-full border border-line px-4 py-2 text-sm text-accent hover:border-ink/40">
             Cancel
           </button>
         )}

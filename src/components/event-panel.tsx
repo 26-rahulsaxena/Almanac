@@ -358,14 +358,14 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
                     <span className="flex items-center gap-2">
                       <SeverityChip severity={priority.severity} /> In Priorities · {priority.reason.split(" · ")[0]}
                     </span>
-                    <button type="button" onClick={() => onDeadline(false).catch((e) => setError(e.message))} className="shrink-0 text-muted underline hover:text-ink">
+                    <button type="button" onClick={() => onDeadline(false).catch((e) => setError(e.message))} className="chip shrink-0 text-muted hover:text-ink">
                       Hide from Priorities
                     </button>
                   </>
                 ) : (
                   <>
                     <span className="text-muted">Not in Priorities</span>
-                    <button type="button" onClick={() => onDeadline(true).catch((e) => setError(e.message))} className="shrink-0 underline">
+                    <button type="button" onClick={() => onDeadline(true).catch((e) => setError(e.message))} className="chip shrink-0">
                       Add to Priorities
                     </button>
                   </>
@@ -412,7 +412,7 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
                   <button
                     type="button"
                     onClick={() => set("reminders", (cal?.defaultReminders ?? []) as Reminders)}
-                    className="shrink-0 text-muted underline hover:text-ink"
+                    className="chip shrink-0 text-muted hover:text-ink"
                   >
                     Change
                   </button>
@@ -462,7 +462,7 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
                           .map((m) => [String(m), describeReminder(m, f.allDay)])}
                       />
                     )}
-                    <button type="button" onClick={() => set("reminders", "default")} className="text-xs text-muted underline hover:text-ink">
+                    <button type="button" onClick={() => set("reminders", "default")} className="chip text-muted hover:text-ink">
                       Use calendar default
                     </button>
                   </div>
@@ -609,7 +609,7 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
               ) : f.addMeet ? (
                 <p className="flex items-center justify-between gap-2 rounded-lg bg-[color-mix(in_srgb,var(--cat-2)_14%,transparent)] px-3 py-2 text-sm">
                   A Google Meet link will be created when you save.
-                  <button type="button" onClick={() => set("addMeet", false)} className="text-muted underline">
+                  <button type="button" onClick={() => set("addMeet", false)} className="chip shrink-0 text-muted hover:text-ink">
                     Remove
                   </button>
                 </p>
@@ -763,7 +763,7 @@ function CustomRepeat({ value: r, onChange }: { value: Repeat; onChange: (r: Rep
     return (
       <p className="rounded-lg border border-line p-3 text-sm text-muted">
         This uses a repeat pattern set in Google ({r.raw.replace("RRULE:", "")}), kept as it is.{" "}
-        <button type="button" onClick={() => onChange({ ...r, raw: undefined })} className="text-ink underline">
+        <button type="button" onClick={() => onChange({ ...r, raw: undefined })} className="chip text-ink">
           Change it here
         </button>
       </p>

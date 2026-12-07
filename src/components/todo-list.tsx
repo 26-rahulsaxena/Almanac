@@ -262,7 +262,7 @@ export function TodoList({
                     )}
                     {!t.done &&
                       (t.scheduled_at ? (
-                        <button type="button" onClick={() => onOpenDay(new Date(t.scheduled_at!))} className="mt-0.5 text-xs underline decoration-line underline-offset-2 hover:text-ink">
+                        <button type="button" onClick={() => onOpenDay(new Date(t.scheduled_at!))} className="chip mt-1 font-normal hover:text-ink">
                           On calendar <span className="font-semibold">{when(t.scheduled_at)}</span>
                         </button>
                       ) : t.auto ? (

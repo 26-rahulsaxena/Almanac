@@ -452,7 +452,7 @@ export function CalendarApp({
         <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-muted">
           {mailFailed ? "Couldn’t check your email. " : "Checking your email…"}
           {mailFailed && (
-            <button type="button" onClick={() => (setMailFailed(false), setGen((g) => g + 1))} className="font-medium text-ink underline underline-offset-2">
+            <button type="button" onClick={() => (setMailFailed(false), setGen((g) => g + 1))} className="chip ml-1 text-ink">
               Try again
             </button>
           )}
@@ -1281,7 +1281,7 @@ export function CalendarApp({
             {cats.size ? (
               <>
                 Only {[...cats].map((id) => CATEGORIES.find((c) => c.id === id)?.name ?? "no category").join(", ")}.{" "}
-                <button type="button" onClick={() => setCats(new Set())} className="text-ink underline">
+                <button type="button" onClick={() => setCats(new Set())} className="chip text-ink">
                   Show all
                 </button>
               </>
