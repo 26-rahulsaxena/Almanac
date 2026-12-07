@@ -323,7 +323,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                 </button>
                 {/* Undone in Settings → Read my email. */}
                 {f.sender_email && (
-                  <button type="button" disabled={!!busy} onClick={() => sender(f.id, { action: "mute" })} title={`Don't read mail from ${f.sender_email} any more. Undo in Settings.`} className="ml-auto rounded-full px-2 py-1 text-xs text-muted hover:text-ink disabled:opacity-50">
+                  <button type="button" disabled={!!busy} onClick={() => sender(f.id, { action: "mute" })} title={`Don't read mail from ${f.sender_email} any more. Undo in Settings.`} className="ml-auto rounded-full border border-line px-3 py-1 text-xs text-muted hover:border-ink/40 hover:text-ink disabled:opacity-50">
                     {busy === `mute:${f.id}` ? "Stopping…" : "Stop this sender"}
                   </button>
                 )}
