@@ -1,6 +1,17 @@
 import { expect, test, vi } from "vitest";
 vi.mock("./db", () => ({ sql: () => [] }));
-const { addressList, automated, guessRole, personFinder, suggest, tally } = await import("./people");
+const { addressList, automated, guessRole, human, personFinder, suggest, tally } = await import("./people");
+
+test("human: people yes, unsubscribe links, hashes and senders no", () => {
+  for (const e of ["priya.shah@fiib.edu.in", "ravi1990@gmail.com", "samridhi@x.com"]) expect(human(e)).toBe(true);
+  for (const e of [
+    "x_unsub_e371f581-2b7c-4a1e@unsubscribe2.customer.io",
+    "32.mrtvgrtvifdtsmrxgm4dmnrvgu3q@imh.rsys111.net",
+    "a1b2c3d4e5f6a7b8@bounces.example.com",
+    "noreply@digital.axisbankmail.bank.in",
+    "alerts@icici.bank.in",
+  ]) expect(human(e)).toBe(false);
+});
 
 const msg = (at: number, h: Record<string, string>) => ({ internalDate: String(at), payload: { headers: Object.entries(h).map(([name, value]) => ({ name, value })) } });
 

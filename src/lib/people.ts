@@ -81,6 +81,13 @@ export const automated = (email: string) => {
   return ROLE.test(local) || MAILER.test(domain);
 };
 
+// A person's address, not a company's or a machine-made one ("x_unsub_e371f581-…@customer.io", "32.mrtvgrtvif…@").
+// Unsubscribing sends an email, so such addresses can even show up as "sent".
+export const human = (email: string) => {
+  const [local, domain = ""] = email.split("@");
+  return !automated(email) && local.length <= 30 && !/unsub|bounce|[0-9a-f]{12,}|[a-z0-9]{25,}/i.test(local) && !/unsub|bounce/i.test(domain);
+};
+
 // Ranks what a scan found; skip: already marked (or hidden). requests: emails Almanac found asking something of you.
 export function suggest(found: Map<string, Tally>, skipped: Set<string>, requests: Map<string, number>): Suggestion[] {
   return [...found]

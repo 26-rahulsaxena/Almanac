@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
 import { sql } from "@/lib/db";
 import { ReauthError } from "@/lib/google";
-import { importantPeople } from "@/lib/people";
+import { human, importantPeople } from "@/lib/people";
 import { scanPeople } from "@/lib/people-scan";
 import { me } from "@/lib/planner";
 
@@ -14,7 +14,19 @@ export async function GET(req: Request) {
   const u = await me((await auth())?.user?.id);
   if (!u) return fail("signin", 401);
   if (new URL(req.url).searchParams.get("all") === "1") {
-    return Response.json(await sql`select email, name from people where user_id = ${u.id} and not hidden order by role is null, name, email limit 500`);
+    // Only people: anyone marked important; else a person's address you have written to, or on your own domain
+    // (colleagues). Shops and banks that only wrote to you are left out.
+    const [rows, accounts] = await Promise.all([
+      sql<{ email: string; name: string; role: string | null; sent: number }[]>`
+        select email, name, role, sent from people where user_id = ${u.id} and not hidden order by role is null, name, email limit 2000`,
+      sql<{ email: string }[]>`select email from google_accounts where user_id = ${u.id}`,
+    ]);
+    const domain = (e: string) => e.split("@")[1]?.toLowerCase();
+    // A shared gmail.com doesn't make someone a colleague.
+    const home = new Set(accounts.map((a) => domain(a.email)).filter((d) => !/^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud)\./.test(d ?? "")));
+    const mine = new Set(accounts.map((a) => a.email.toLowerCase()));
+    const people = rows.filter((p) => !mine.has(p.email) && (p.role || (human(p.email) && (p.sent > 0 || home.has(domain(p.email))))));
+    return Response.json(people.slice(0, 500).map(({ email, name }) => ({ email, name })));
   }
   return Response.json(await importantPeople(u.id));
 }
