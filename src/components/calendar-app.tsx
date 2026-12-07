@@ -1151,7 +1151,7 @@ export function CalendarApp({
           transition={{ type: "spring", damping: 32, stiffness: 340 }}
           onKeyDown={(e) => e.key === "Escape" && !docked && setCalMenu(false)}
           style={{ top: headerH }} // below the header, so its buttons stay in reach
-          className={`fixed inset-y-0 right-0 w-[min(22rem,88vw)] overflow-y-auto border-l border-line bg-paper px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] ${docked ? "z-10" : "z-50 shadow-2xl"}`}
+          className={`fixed inset-y-0 right-0 w-[min(22rem,88vw)] overflow-y-auto border-l border-line bg-paper/95 px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] ${docked ? "z-10" : "z-50 shadow-2xl"}`}
         >
           <div className="mb-4 flex items-center justify-between">
             <span className="mr-auto font-serif text-2xl">Calendar</span>
