@@ -5,6 +5,7 @@ import type { Ev } from "@/lib/calendar";
 import { offHours, type Hours } from "@/lib/profile";
 import type { Severity } from "@/lib/priority";
 import { SEVERITY_LABEL, sevColor } from "../priorities-panel";
+import { COMPARE } from "../find-time";
 import {
   addDays,
   bookableWindow,
@@ -57,6 +58,7 @@ type Props = {
   onTodoDrop?: (start: Date | null) => void;
   hideHead?: boolean; // the day view shows the days in their own strip above
   hours?: Hours; // the user's day (About you): opens there and dims the hours outside it
+  split?: string; // comparing: who's on the right half of each day (you're on the left), as Google Calendar does
 };
 
 const minutesInto = (d: Date) => d.getHours() * 60 + d.getMinutes();
@@ -74,7 +76,7 @@ const at = (day: Date, minutes: number) => {
 
 // Day view (1 column) and week view (7 columns). Events can be dragged to a new time or day, and stretched from
 // their bottom edge; to-dos can be dropped in from the menu. On touch screens, press and hold to pick up.
-export function TimeGrid({ days, events, color, severityOf, now, onPickDay, onOpen, onBook, canDrag, onMove, todoDrag, onTodoDrop, hideHead, hours }: Props) {
+export function TimeGrid({ days, events, color, severityOf, now, onPickDay, onOpen, onBook, canDrag, onMove, todoDrag, onTodoDrop, hideHead, hours, split }: Props) {
   const cols = `3.5rem repeat(${days.length}, minmax(0, 1fr))`;
   const today = +startOfDay(now);
   const allDay = events.filter((e) => e.allDay);
@@ -239,6 +241,20 @@ export function TimeGrid({ days, events, color, severityOf, now, onPickDay, onOp
         ))}
       </div>
 
+      {split && (
+        <div className="grid border-b border-line" style={{ gridTemplateColumns: cols }}>
+          <div />
+          {days.map((d) => (
+            <div key={+d} className="grid grid-cols-2 border-l border-line text-center font-mono text-[10px] uppercase tracking-wider">
+              <span className="truncate px-1 py-1 text-ink">You</span>
+              <span className="truncate border-l-2 border-ink/20 px-1 py-1 text-muted" title={split}>
+                {split}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="grid border-b border-line" style={{ gridTemplateColumns: cols }}>
         <span className="self-center pr-2 text-right font-mono text-[10px] text-muted">all day</span>
         {days.map((d) => (
@@ -298,6 +314,7 @@ export function TimeGrid({ days, events, color, severityOf, now, onPickDay, onOp
               canDrag={onMove ? canDrag : undefined}
               pickUp={pickUp}
               drag={drag}
+              split={!!split}
             />
           ))}
         </div>
@@ -332,7 +349,8 @@ function pickTime(slot: Interval, offsetPx: number): [Date, Date] {
   return [new Date(start), new Date(Math.min(start + 4 * QUARTER, +slot.end))];
 }
 
-type ColumnProps = Omit<Props, "days" | "onPickDay" | "onMove" | "todoDrag" | "onTodoDrop"> & {
+type ColumnProps = Omit<Props, "days" | "onPickDay" | "onMove" | "todoDrag" | "onTodoDrop" | "split"> & {
+  split: boolean;
   day: Date;
   index: number;
   colRef: (el: HTMLDivElement | null) => void;
@@ -355,7 +373,7 @@ function Flag({ severity }: { severity?: Severity }) {
   );
 }
 
-function DayColumn({ day, index, colRef, events, color, severityOf, now, onOpen, onBook, canDrag, pickUp, drag, bg }: ColumnProps) {
+function DayColumn({ day, index, colRef, events, color, severityOf, now, onOpen, onBook, canDrag, pickUp, drag, bg, split }: ColumnProps) {
   const dayStart = startOfDay(day);
   const dayEnd = addDays(dayStart, 1);
   const y = (d: Date) => ((+d - +dayStart) / 3_600_000) * HOUR;
@@ -364,6 +382,12 @@ function DayColumn({ day, index, colRef, events, color, severityOf, now, onOpen,
   const free = win ? freeSlots(events, win.start, win.end, 30) : [];
   const busy = busyIntervals(events, dayStart, dayEnd);
   const preview = drag?.at?.day === index ? drag.at : null;
+  // Comparing: your events on the left half, theirs (busy blocks) on the right, each laid out within its half.
+  const theirs = (e: Ev) => e.calendarId.startsWith(COMPARE);
+  const placed = split
+    ? [...layoutColumns(events.filter((e) => !theirs(e))).map((x) => ({ ...x, side: 0 })), ...layoutColumns(events.filter(theirs)).map((x) => ({ ...x, side: 1 }))]
+    : layoutColumns(events).map((x) => ({ ...x, side: 0 }));
+  const share = split ? 50 : 100;
 
   return (
     <div ref={colRef} className="relative border-l border-line" style={{ backgroundImage: bg }}>
@@ -396,8 +420,10 @@ function DayColumn({ day, index, colRef, events, color, severityOf, now, onOpen,
         />
       ))}
 
+      {split && <div aria-hidden className="pointer-events-none absolute inset-y-0 left-1/2 border-l-2 border-ink/20" />}
+
       <AnimatePresence initial={false}>
-        {layoutColumns(events).map(({ event: e, col, cols }, i) => {
+        {placed.map(({ event: e, col, cols, side }, i) => {
           const s = clip(parseWhen(e.start, false));
           const en = clip(parseWhen(e.end, false));
           const h = y(en) - y(s);
@@ -423,8 +449,8 @@ function DayColumn({ day, index, colRef, events, color, severityOf, now, onOpen,
               style={{
                 top: y(s) + 1,
                 height: Math.max(h - 2, 18),
-                left: `calc(${(col / cols) * 100}% + 6px)`,
-                width: `calc(${100 / cols}% - 8px)`,
+                left: `calc(${side * share + (col / cols) * share}% + ${split ? 3 : 6}px)`,
+                width: `calc(${share / cols}% - ${split ? 5 : 8}px)`,
                 background: `color-mix(in srgb, ${c} 22%, var(--surface))`,
                 borderLeft: `3px ${e.busy ? "solid" : "dashed"} ${c}`,
                 outline: reply.dashed ? `1px dashed ${c}` : sev ? `2px solid ${sevColor(sev)}` : undefined,

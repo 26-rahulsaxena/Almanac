@@ -1517,6 +1517,7 @@ export function CalendarApp({
                         onTodoDrop={dropTodo}
                         hideHead={mounted && view === "day"}
                         hours={profileNow?.hours}
+                        split={cmp.emails.length === 1 ? cmp.nameOf(cmp.emails[0]).split(" ")[0] : cmp.emails.length ? `${cmp.emails.length} people` : undefined}
                       />
                     )}
                   </motion.div>

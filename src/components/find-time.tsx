@@ -80,16 +80,23 @@ export function FindTime({ emails, date, minutes, onPick }: { emails: string[]; 
 // Compare: people picked in the Calendar drawer, whose busy times show on your calendar as grey "Busy" blocks (only
 // for people Google lets you see, as with Find a time). Remembered on this device.
 export const COMPARE = "compare:"; // calendar id prefix of their busy blocks (never a real Google calendar id)
+// A short name: the known one without a leading roll number ("28 Samridhi Rai"), else from the address
+// ("28-samridhi.rai@x.in" → "Samridhi Rai").
+const nameFor = (email: string, known?: string) =>
+  known?.replace(/^[\d\s._-]+/, "") ||
+  email.split("@")[0].replace(/^[\d._-]+/, "").split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") ||
+  email;
 const COMPARE_COLORS = ["#8e8e93", "#7986cb", "#33b679", "#e67c73", "#f6bf26", "#039be5"];
 
 export function useCompare(from: Date, to: Date, mounted: boolean) {
-  const [emails, setEmailsState] = useState<string[]>(() => {
+  const [saved, setEmailsState] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.compare ?? "[]");
     } catch {
       return [];
     }
   });
+  const emails = useMemo(() => (mounted ? saved : []), [mounted, saved]); // the server can't read this device's list, so it starts empty there too
   const setEmails = (next: string[]) => {
     setEmailsState(next);
     localStorage.compare = JSON.stringify(next);
@@ -113,7 +120,7 @@ export function useCompare(from: Date, to: Date, mounted: boolean) {
       .then(setPeople)
       .catch(() => {});
   }, [mounted]);
-  const nameOf = (e: string) => people.find((p) => p.email === e)?.name || e;
+  const nameOf = (e: string) => nameFor(e, people.find((p) => p.email === e)?.name);
   // Kept while the next range loads, so blocks don't blink away when you change week.
   const data = key ? got.data : undefined;
   const colorOf = (email: string) => COMPARE_COLORS[Math.max(0, emails.indexOf(email)) % COMPARE_COLORS.length];
@@ -122,7 +129,7 @@ export function useCompare(from: Date, to: Date, mounted: boolean) {
       (data?.people ?? [])
         .filter((p) => emails.includes(p.email))
         .flatMap((p): Ev[] => {
-          const title = `Busy · ${people.find((x) => x.email === p.email)?.name || p.email}`;
+          const title = `Busy · ${nameFor(p.email, people.find((x) => x.email === p.email)?.name).split(" ")[0]}`;
           return p.busy.map((b, i) => ({ id: `${p.email}-${i}`, calendarId: COMPARE + p.email, title, start: b.start, end: b.end, allDay: false, busy: true, isOrganizer: false }));
         }),
     [data, emails, people],
