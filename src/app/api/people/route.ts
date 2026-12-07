@@ -1,5 +1,6 @@
 import { auth } from "@/auth";
 import { sql } from "@/lib/db";
+import { googleContacts } from "@/lib/contacts";
 import { ReauthError } from "@/lib/google";
 import { human, importantPeople } from "@/lib/people";
 import { scanPeople } from "@/lib/people-scan";
@@ -16,17 +17,26 @@ export async function GET(req: Request) {
   if (new URL(req.url).searchParams.get("all") === "1") {
     // Only people: anyone marked important; else a person's address you have written to, or on your own domain
     // (colleagues). Shops and banks that only wrote to you are left out.
-    const [rows, accounts] = await Promise.all([
-      sql<{ email: string; name: string; role: string | null; sent: number }[]>`
-        select email, name, role, sent from people where user_id = ${u.id} and not hidden order by role is null, name, email limit 2000`,
+    // Plus your Google contacts (contacts.ts), when you allowed them.
+    const [rows, accounts, contacts] = await Promise.all([
+      sql<{ email: string; name: string; role: string | null; sent: number; hidden: boolean }[]>`
+        select email, name, role, sent, hidden from people where user_id = ${u.id} order by role is null, name, email limit 2000`,
       sql<{ email: string }[]>`select email from google_accounts where user_id = ${u.id}`,
+      googleContacts(u.id),
     ]);
     const domain = (e: string) => e.split("@")[1]?.toLowerCase();
     // A shared gmail.com doesn't make someone a colleague.
     const home = new Set(accounts.map((a) => domain(a.email)).filter((d) => !/^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud)\./.test(d ?? "")));
     const mine = new Set(accounts.map((a) => a.email.toLowerCase()));
-    const people = rows.filter((p) => !mine.has(p.email) && (p.role || (human(p.email) && (p.sent > 0 || home.has(domain(p.email))))));
-    return Response.json(people.slice(0, 500).map(({ email, name }) => ({ email, name })));
+    const hidden = new Set(rows.filter((p) => p.hidden).map((p) => p.email));
+    const found = rows.filter((p) => !p.hidden && (p.role || (human(p.email) && (p.sent > 0 || home.has(domain(p.email))))));
+    // Important first, then contacts, then the rest; one entry per address, keeping a name if any source has one.
+    const people = new Map<string, string>();
+    for (const p of [...found.filter((p) => p.role), ...contacts, ...found]) {
+      if (mine.has(p.email) || hidden.has(p.email)) continue;
+      if (!people.get(p.email)) people.set(p.email, p.name);
+    }
+    return Response.json([...people].slice(0, 1000).map(([email, name]) => ({ email, name })));
   }
   return Response.json(await importantPeople(u.id));
 }

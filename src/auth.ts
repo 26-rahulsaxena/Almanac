@@ -8,13 +8,16 @@ import { attachAccount, linkDone, LINK_COOKIE, readTicket } from "@/lib/accounts
 // Scopes: sign-in, list calendars, read/write events, read/write Google Tasks (the tasks Google Calendar shows; see
 // calendar.ts), and read Gmail ("Read my email": meetings, calls and deadlines in new mail). All on one Google screen,
 // at sign-in and when adding another account; Google lets people untick Gmail or Tasks there, and then Settings
-// offers Allow later. Nothing else from the Google account.
+// offers Allow later. Also contacts, read only (below). Nothing else from the Google account.
 // Your own free time is computed from the events we already read. calendar.freebusy is only for Find a time: when your
 // guests are busy (find-time.ts). Google answers that only for calendars you can see (same organisation, or shared).
 // Read only. Accounts that allowed gmail.modify for the old inbox still read with it; MAIL_READ matches either, in SQL like.
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 export const MAIL_READ = "%/auth/gmail.%";
 export const FREEBUSY_SCOPE = "https://www.googleapis.com/auth/calendar.freebusy";
+// Contacts (read only): names to search when comparing calendars or adding guests (contacts.ts).
+export const CONTACTS_SCOPE = "https://www.googleapis.com/auth/contacts.readonly";
+export const OTHER_CONTACTS_SCOPE = "https://www.googleapis.com/auth/contacts.other.readonly";
 const scope = [
   "openid",
   "email",
@@ -24,6 +27,8 @@ const scope = [
   "https://www.googleapis.com/auth/tasks",
   FREEBUSY_SCOPE,
   GMAIL_SCOPE,
+  CONTACTS_SCOPE,
+  OTHER_CONTACTS_SCOPE,
 ].join(" ");
 export const withGmail = { scope }; // shortcut: the same as the default now; kept for Settings' Connect Gmail and the app
 
