@@ -13,6 +13,7 @@ import { Assistant } from "./assistant";
 import { FullScreenAlert } from "./full-screen-alert";
 import { syncPush } from "./notify-settings";
 import { draftFromEvent, draftFromSlot, draftMoved, EventPanel, type Form } from "./event-panel";
+import { COMPARE, ComparePeople, useCompare } from "./find-time";
 import type { Priority } from "@/lib/priorities";
 import { titleKey, type Severity } from "@/lib/priority";
 import { Settings } from "./settings";
@@ -285,12 +286,17 @@ export function CalendarApp({
 
   const calIds = useMemo(() => calendars.map((c) => c.id), [calendars]);
   const colorOf = useMemo(() => new Map(calendars.map((c) => [c.id, c.color])), [calendars]);
-  const color = useCallback((e: Ev) => categoryHex(e.colorId) ?? colorOf.get(e.calendarId) ?? "var(--muted)", [colorOf]);
+  const { from, to, days } = useMemo(() => rangeOf(view, anchor), [view, anchor]);
+  const cmp = useCompare(from, to, mounted); // Compare with: others' busy times beside yours
+  const cmpColor = cmp.colorOf;
+  const color = useCallback(
+    (e: Ev) => (e.calendarId.startsWith(COMPARE) ? cmpColor(e.calendarId.slice(COMPARE.length)) : categoryHex(e.colorId) ?? colorOf.get(e.calendarId) ?? "var(--muted)"),
+    [colorOf, cmpColor],
+  );
   // Where new events go: the calendar picked in Settings → Account, else the main account's own calendar.
   const writable = calendars.find((c) => c.id === defaultCal && c.canEdit) ?? calendars.find((c) => c.primary && c.canEdit) ?? calendars.find((c) => c.canEdit);
   // The shown calendars' events in a range, for the dots under the days in the week strip and the month.
   const loadShown = (f: Date, t: Date) => fetchEvents({ from: f.toISOString(), to: t.toISOString() }, calIds.filter((id) => !hidden.has(id)));
-  const { from, to, days } = useMemo(() => rangeOf(view, anchor), [view, anchor]);
   const key = `${+from}-${+to}`;
   const entry = cache[key];
 
@@ -806,14 +812,14 @@ export function CalendarApp({
   );
   const visible = useMemo(
     () =>
-      [...(entry?.events ?? []), ...todoEvents]
+      [...(entry?.events ?? []), ...todoEvents, ...cmp.events]
         .filter(shown)
         .map((e) => (doneKeys.has(`${e.calendarId}:${e.id}`) ? { ...e, done: true } : e))
         .sort((a, b) => +parseWhen(a.start, a.allDay) - +parseWhen(b.start, b.allDay) || Number(b.allDay) - Number(a.allDay)),
-    [entry, todoEvents, shown, doneKeys],
+    [entry, todoEvents, cmp.events, shown, doneKeys],
   );
   const found = results?.q === q ? results.events.filter(shown) : null;
-  const openEvent = (e: Ev) => (e.calendarId === TODO_CAL ? openTodos() : setPanel({ form: draftFromEvent(e), event: e }));
+  const openEvent = (e: Ev) => (e.calendarId === TODO_CAL ? openTodos() : e.calendarId.startsWith(COMPARE) ? undefined : setPanel({ form: draftFromEvent(e), event: e }));
   const openPriorities = priorities?.filter((p) => p.status !== "done").length ?? 0;
   const foundDays = useMemo(() => {
     const seen = new Map<number, Date>();
@@ -1231,6 +1237,8 @@ export function CalendarApp({
               )}
             </div>
           )}
+
+          <ComparePeople {...cmp} />
 
           <button
             type="button"
