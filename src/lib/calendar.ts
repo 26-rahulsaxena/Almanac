@@ -212,6 +212,21 @@ export async function listCalendars(userId: string): Promise<Cal[]> {
 // Fetches live from Google (nothing is stored). singleEvents=true makes Google expand recurring events for us.
 // With a search query, Google matches title, description, location and attendees; we take the first 50 per calendar.
 export async function listEvents(userId: string, calendarIds: string[], from: string, to: string, query?: string): Promise<Ev[]> {
+  const lists = await Promise.all(
+    calendarIds.map((calendarId) =>
+      calendarEvents(userId, calendarId, from, to, query).catch((err) => {
+        if (err instanceof ReauthError) throw err;
+        console.error(`Skipping calendar ${calendarId}:`, err); // one broken calendar shouldn't blank the whole view
+        return [];
+      }),
+    ),
+  );
+  return oneEach(lists.flat());
+}
+
+// One calendar's events, each with its iCalUID (for oneEach). Throws if Google fails.
+export async function calendarEvents(userId: string, calendarId: string, from: string, to: string, query?: string): Promise<[string | undefined, Ev][]> {
+  if (calendarId.startsWith(TASKS)) return (await listTasks(userId, calendarId, from, to, query)).map((e) => [undefined, e]);
   const q = new URLSearchParams({
     timeMin: from,
     timeMax: to,
@@ -224,45 +239,33 @@ export async function listEvents(userId: string, calendarIds: string[], from: st
       "attendees(email,displayName,responseStatus,self,organizer),hangoutLink,organizer(email,self),reminders,extendedProperties(private),eventType)",
   });
   if (query) q.set("q", query);
-  const lists = await Promise.all(
-    calendarIds.map(async (calendarId) => {
-      try {
-        if (calendarId.startsWith(TASKS)) return (await listTasks(userId, calendarId, from, to, query)).map((e): [undefined, Ev] => [undefined, e]);
-        const data = await gcal<{ items: GEvent[] }>(userId, `/calendars/${encodeURIComponent(calendarId)}/events?${q}`);
-        return data.items.map((e): [string | undefined, Ev] => [
-          e.iCalUID,
-          {
-            id: e.id,
-            calendarId,
-            title: e.summary ?? "(No title)",
-            start: e.start.dateTime ?? e.start.date!,
-            end: e.end.dateTime ?? e.end.date!,
-            allDay: !e.start.dateTime,
-            // Free if Google says "Show as: Free" or you declined the invite.
-            busy: e.transparency !== "transparent" && e.attendees?.find((a) => a.self)?.responseStatus !== "declined",
-            recurringEventId: e.recurringEventId,
-            originalStart: e.originalStartTime?.dateTime ?? e.originalStartTime?.date,
-            colorId: e.colorId,
-            location: e.location,
-            description: e.description,
-            attendees: e.attendees,
-            meetLink: e.hangoutLink,
-            // Google leaves "self" out when it is false; organizer.email is always sent, so the object is there.
-            isOrganizer: e.organizer ? !!e.organizer.self : true,
-            reminders: e.reminders?.useDefault === false ? (e.reminders.overrides ?? []) : undefined,
-            plan: e.extendedProperties?.private?.almanacPlan || undefined,
-            prep: e.extendedProperties?.private?.almanacPrep || undefined,
-            away: awayOf(e),
-          },
-        ]);
-      } catch (err) {
-        if (err instanceof ReauthError) throw err;
-        console.error(`Skipping calendar ${calendarId}:`, err); // one broken calendar shouldn't blank the whole view
-        return [];
-      }
-    }),
-  );
-  return oneEach(lists.flat());
+  const data = await gcal<{ items: GEvent[] }>(userId, `/calendars/${encodeURIComponent(calendarId)}/events?${q}`);
+  return data.items.map((e): [string | undefined, Ev] => [
+    e.iCalUID,
+    {
+      id: e.id,
+      calendarId,
+      title: e.summary ?? "(No title)",
+      start: e.start.dateTime ?? e.start.date!,
+      end: e.end.dateTime ?? e.end.date!,
+      allDay: !e.start.dateTime,
+      // Free if Google says "Show as: Free" or you declined the invite.
+      busy: e.transparency !== "transparent" && e.attendees?.find((a) => a.self)?.responseStatus !== "declined",
+      recurringEventId: e.recurringEventId,
+      originalStart: e.originalStartTime?.dateTime ?? e.originalStartTime?.date,
+      colorId: e.colorId,
+      location: e.location,
+      description: e.description,
+      attendees: e.attendees,
+      meetLink: e.hangoutLink,
+      // Google leaves "self" out when it is false; organizer.email is always sent, so the object is there.
+      isOrganizer: e.organizer ? !!e.organizer.self : true,
+      reminders: e.reminders?.useDefault === false ? (e.reminders.overrides ?? []) : undefined,
+      plan: e.extendedProperties?.private?.almanacPlan || undefined,
+      prep: e.extendedProperties?.private?.almanacPrep || undefined,
+      away: awayOf(e),
+    },
+  ]);
 }
 
 // A meeting on two of your calendars (say, invited at work and at home) is one event: keep the copy you organise,

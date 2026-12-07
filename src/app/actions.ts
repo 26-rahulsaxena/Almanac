@@ -165,6 +165,7 @@ export async function removeAccount(id: unknown) {
   const [gone] = await sql<{ refresh_token_enc: string }[]>`
     delete from google_accounts where id = ${id}::uuid and user_id = ${session.user.id} and not is_main returning refresh_token_enc`;
   if (gone) {
+    await sql`update users set cal_list_at = null where id = ${session.user.id}`; // the minute job reads the calendar list again
     await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(decrypt(gone.refresh_token_enc))}`, {
       method: "POST",
       signal: AbortSignal.timeout(10_000),

@@ -87,6 +87,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             scope = excluded.scope,
             broken_at = null,
             updated_at = now()`;
+        await sql`update users set cal_list_at = null where id = ${userId}`; // the minute job reads the calendar list again
         token.uid = userId;
       }
       return token;

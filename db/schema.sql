@@ -439,3 +439,24 @@ create table if not exists held_pushes (
   held_at timestamptz not null default now()
 );
 alter table held_pushes enable row level security;
+-- The minute job's copy of each calendar's events for the next two days: reminders are worked out from it instead of
+-- asking Google every minute. events: [iCalUID, event] pairs (calendar.ts calendarEvents). Google calls
+-- /api/google-push when a calendar changes (a watch channel, renewed weekly), which sets dirty_at; so does any change
+-- made in Almanac. The copy is read again then, and every 30 min anyway, every 5 min for Google Tasks (Google can't
+-- watch those), and every minute for a calendar with no watch channel.
+create table if not exists calendar_sync (
+  user_id uuid not null references users(id) on delete cascade,
+  calendar_id text not null,
+  events jsonb not null default '[]',
+  fetched_at timestamptz not null,
+  dirty_at timestamptz,
+  channel_id text unique,
+  channel_token text,
+  channel_expires timestamptz,
+  watch_failed_at timestamptz,
+  primary key (user_id, calendar_id)
+);
+alter table calendar_sync enable row level security;
+-- The minute job's copy of the calendar list (calendar.ts listCalendars), read again every 30 min or when an account changes.
+alter table users add column if not exists cal_list jsonb;
+alter table users add column if not exists cal_list_at timestamptz;

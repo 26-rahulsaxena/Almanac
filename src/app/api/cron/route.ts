@@ -1,5 +1,6 @@
 import { healthCheck, sql } from "@/lib/db";
-import { listCalendars, listEvents, type Ev } from "@/lib/calendar";
+import type { Ev } from "@/lib/calendar";
+import { cachedCalendars, cachedEvents } from "@/lib/cal-cache";
 import { ReauthError } from "@/lib/google";
 import { scanAll } from "@/lib/mail";
 import { doneKeys, morningCheck, replan, type User } from "@/lib/planner";
@@ -11,7 +12,7 @@ import { doNowText, splitNow } from "@/lib/priority";
 import { followUps } from "@/lib/follow-up";
 import latest from "@/lib/android-build.json";
 import { appOrigin, FCM_PREFIX, sendHeld, sendPush } from "@/lib/push";
-import { dueReminders, LOOKAHEAD_MS } from "@/lib/reminders";
+import { dueReminders } from "@/lib/reminders";
 
 const DIGEST_HOUR = 8;
 const ROLLOVER_HOUR = 21; // from 9 pm, to-dos whose time has passed unfinished move on
@@ -305,9 +306,10 @@ type Settings = { id: string; timezone: string; hidden_calendars: string[]; remi
 async function remindUser(u: Settings, now: Date) {
   const userId = u.id;
   const timeZone = u.timezone;
-  const calendars = (await listCalendars(userId)).filter((c) => !u.hidden_calendars.includes(c.id));
+  // From the copies in the database; Google is asked only about calendars that changed (cal-cache.ts).
+  const calendars = (await cachedCalendars(userId, now)).filter((c) => !u.hidden_calendars.includes(c.id));
   const defaults = new Map(calendars.map((c) => [c.id, c.defaultReminders]));
-  const events = await listEvents(userId, calendars.map((c) => c.id), now.toISOString(), new Date(+now + LOOKAHEAD_MS).toISOString());
+  const events = await cachedEvents(userId, calendars.map((c) => c.id), now);
   const stages = { remind: u.remind_popup, alarm: u.alarm_at_start };
   const done = await doneKeys(userId);
   // Quiet while busy (a class, meeting, appointment): the end of the busy timed event on now, if any (sendPush holds check-ins and summaries till then).

@@ -131,7 +131,11 @@ export const gcalAs = <T>(account: GoogleAccount, path: string) => call<T>(accou
 
 // Calls a Google REST API as this user, through the account that calendar comes from (default: the main account).
 export async function google<T>(userId: string, url: string, init?: RequestInit, calendarId?: string): Promise<T> {
-  return call<T>(await accountFor(userId, calendarId), url, init);
+  const out = await call<T>(await accountFor(userId, calendarId), url, init);
+  // A change made in Almanac: the minute job reads this calendar again (cal-cache.ts), without waiting for Google's ping.
+  if (calendarId && init?.method && init.method !== "GET" && !url.endsWith("/watch"))
+    await sql`update calendar_sync set dirty_at = ${new Date()} where user_id = ${userId} and calendar_id = ${calendarId}`;
+  return out;
 }
 
 async function call<T>(account: GoogleAccount, url: string, init?: RequestInit): Promise<T> {
