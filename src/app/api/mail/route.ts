@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
 import { sql } from "@/lib/db";
 import { ReauthError } from "@/lib/google";
-import { addFind, FIELDS, setSenderGroup, waitingFinds, type MailFind } from "@/lib/mail";
+import { addFind, FIELDS, muteSender, mutedSenders, setSenderGroup, unmuteSender, waitingFinds, type MailFind } from "@/lib/mail";
 import { groupOf } from "@/lib/mail-parse";
 import { waitingReplies } from "@/lib/follow-up";
 import { me } from "@/lib/planner";
@@ -16,6 +16,7 @@ export async function GET(req: Request) {
   const u = await me((await auth())?.user?.id);
   if (!u) return fail("signin", 401);
   if (new URL(req.url).searchParams.has("waiting")) return Response.json(await waitingReplies(u.id));
+  if (new URL(req.url).searchParams.has("muted")) return Response.json(await mutedSenders(u.id)); // senders you stopped
   return Response.json(await waitingFinds(u.id, new URL(req.url).searchParams.has("skipped") ? "dismissed" : "waiting"));
 }
 
@@ -29,7 +30,18 @@ export async function POST(req: Request) {
   const u = await me(session?.user?.id);
   if (!u) return fail("signin", 401);
   const b = await req.json().catch(() => null);
-  if (!UUID.test(b?.id ?? "") || !["add", "dismiss", "restore", "unwait", "group"].includes(b?.action)) return fail("Invalid request");
+  // { action: "unmute", email }: that sender's mail is read again (answers with the senders still stopped).
+  if (b?.action === "unmute") {
+    if (typeof b.email !== "string" || b.email.length > 320) return fail("Invalid request");
+    await unmuteSender(u.id, b.email);
+    return Response.json(await mutedSenders(u.id));
+  }
+  if (!UUID.test(b?.id ?? "") || !["add", "dismiss", "restore", "unwait", "group", "mute"].includes(b?.action)) return fail("Invalid request");
+  // { action: "mute", id }: stop showing mail from this card's sender (answers with the fresh list).
+  if (b.action === "mute") {
+    if (!(await muteSender(u.id, b.id))) return fail("This email has no sender address to remember.");
+    return Response.json(await waitingFinds(u.id));
+  }
   // { action: "group", id, group }: the sender's group, set by you ("" or none: no group).
   if (b.action === "group") {
     if (typeof b.group !== "string" || b.group.length > 60) return fail("Invalid group");

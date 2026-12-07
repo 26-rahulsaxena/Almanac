@@ -1,4 +1,4 @@
-// "Read my email": every minute, new mail in the Primary inbox is read by the AI for meetings, calls, deadlines
+// "Read my email": every minute, new mail in the inbox (not Promotions or Social) is read by the AI for meetings, calls, deadlines
 // and requests (work asked of you). In Ask-first mode these wait in "Found in your email" for Add / Not now; in
 // Automatic mode they go straight onto the calendar (meetings and calls as events, the rest as to-dos). Never
 // invites anyone by itself.
@@ -9,7 +9,7 @@ import { askJson, hasAi } from "./ai";
 import { listCalendars, type Cal } from "./calendar";
 import { sql } from "./db";
 import { GoogleError, googleAs, type GoogleAccount } from "./google";
-import { gmailLink, header, linksOf, parseFinds, prompt, senderEmail, senderName, skip, SYSTEM, textOf, whenOf, type Find, type Kind, type Mail, type Part, type Who, batchTitle, joinStep, senders, type CheckItem } from "./mail-parse";
+import { gmailLink, header, linksOf, parseFinds, prompt, senderEmail, senderName, invite, SYSTEM, textOf, whenOf, type Find, type Kind, type Mail, type Part, type Who, batchTitle, joinStep, senders, type CheckItem } from "./mail-parse";
 export { batchTitle, type CheckItem };
 import { profileLine } from "./profile";
 import { midnightIn } from "./reminders";
@@ -111,8 +111,9 @@ async function scanUser(u: MailUser, now: Date) {
 async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: string; max: number }): Promise<{ saved: MailFind[]; next?: string; listed: number }> {
   // Gmail's search lists a new email only after a delay, so each check looks back an hour, skipping what's been read.
   const since = inbox.since ? new Date(+inbox.since - LOOK_BACK_MS) : new Date(+now - FIRST_LOOK_DAYS * 86_400_000);
-  // The Primary tab, said as "not the other tabs": some accounts don't tag mail as primary at all.
-  const q = `in:inbox -category:promotions -category:social -category:updates -category:forums -from:me${older ? "" : ` after:${Math.floor(+since / 1000)}`}`;
+  // Everything but Promotions and Social: system mail in Updates or Forums may ask for work (a leave to approve). You
+  // stop a sender yourself (people.mail_muted), and their mail is left alone.
+  const q = `in:inbox -category:promotions -category:social -from:me${older ? "" : ` after:${Math.floor(+since / 1000)}`}`;
   const paging = older ? `maxResults=${Math.min(OLDER_PAGE, older.max)}${older.page ? `&pageToken=${encodeURIComponent(older.page)}` : ""}` : "maxResults=30";
   const list = await googleAs<{ messages?: { id: string }[]; nextPageToken?: string }>(inbox, `${GMAIL}/messages?${paging}&q=${encodeURIComponent(q)}`);
   const ids = (list?.messages ?? []).map((m) => m.id);
@@ -124,10 +125,11 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
   const fresh = ids.filter((id) => !seen.has(id));
   if (!fresh.length) return done([]);
 
+  const muted = new Set((await sql<{ email: string }[]>`select email from people where user_id = ${u.id} and mail_muted`).map((p) => p.email));
   const mails: Mail[] = [];
   for (const id of fresh) {
     const m = await googleAs<{ id: string; threadId: string; internalDate: string; payload: Part }>(inbox, `${GMAIL}/messages/${id}?format=full`);
-    if (skip(m.payload)) continue;
+    if (invite(m.payload) || muted.has(senderEmail(header(m.payload, "From")) ?? "")) continue;
     const text = textOf(m.payload);
     if (text) mails.push({ id: m.id, thread: m.threadId, from: header(m.payload, "From"), subject: header(m.payload, "Subject").slice(0, 200), sent: new Date(+m.internalDate), text, links: linksOf(m.payload) });
   }
@@ -300,6 +302,20 @@ export const waitingFinds = (userId: string, status: "waiting" | "dismissed" = "
           select 1 from google_accounts g where g.id = any(u.active_accounts)
             and (g.email = mail_finds.account_email or (mail_finds.account_email is null and g.is_main)))))
     order by p.role is null, start_at`;
+
+// "Stop showing mail from this sender": their mail isn't read any more, and what's waiting from them goes to Skipped.
+export async function muteSender(userId: string, findId: string) {
+  const [f] = await sql<{ sender: string; email: string | null }[]>`
+    select sender, lower(sender_email) as email from mail_finds where id = ${findId} and user_id = ${userId}`;
+  if (!f?.email) return false;
+  await sql`
+    insert into people (user_id, email, name, mail_muted) values (${userId}, ${f.email}, ${f.sender.slice(0, 120)}, true)
+    on conflict (user_id, email) do update set mail_muted = true`;
+  await sql`update mail_finds set status = 'dismissed' where user_id = ${userId} and lower(sender_email) = ${f.email} and status = 'waiting'`;
+  return true;
+}
+export const mutedSenders = (userId: string) => sql<{ email: string; name: string }[]>`select email, name from people where user_id = ${userId} and mail_muted order by lower(name), email`;
+export const unmuteSender = (userId: string, email: string) => sql`update people set mail_muted = false where user_id = ${userId} and email = ${email.toLowerCase()}`;
 
 // You set the group of an email's sender yourself (null: no group): kept for that sender (people.own_group), so
 // their mail gets it instead of the AI's guess, and put on what's already found from them. False: no sender address.

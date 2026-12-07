@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchTitle, joinStep, linksOf, parseFinds, prompt, senderEmail, senderName, senders, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
+import { batchTitle, invite, joinStep, linksOf, parseFinds, prompt, senderEmail, senderName, senders, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
 
 const TZ = "Asia/Kolkata";
 const now = new Date("2026-11-12T11:20:00+05:30"); // Thursday
@@ -13,6 +13,10 @@ describe("which mail is skipped", () => {
     expect(skip(mail("Code 1234", [{ name: "From", value: "no-reply@bank.com" }]))).toBe(true);
     expect(skip(mail("Card used", [{ name: "From", value: "cards@bank.com" }, { name: "Auto-Submitted", value: "auto-generated" }]))).toBe(true);
     expect(skip(mail("Hi", [{ name: "From", value: "a@b.com" }, { name: "Auto-Submitted", value: "no" }]))).toBe(false);
+  });
+  it("the calendar scan skips only invites: machine mail may ask for work", () => {
+    expect(invite(mail("Approve leave", [{ name: "From", value: "no-reply@hr.com" }]))).toBe(false);
+    expect(invite({ mimeType: "multipart/mixed", parts: [mail("Invite"), { mimeType: "text/calendar" }] })).toBe(true);
     expect(skip({ mimeType: "multipart/mixed", parts: [mail("Invite"), { mimeType: "text/calendar" }] })).toBe(true);
   });
 });

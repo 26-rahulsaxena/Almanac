@@ -102,21 +102,23 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
     }
   }
 
-  // A sender's group, set by you: for all their mail (people.own_group); "" = no group.
-  async function saveGroup(id: string, group: string) {
-    setBusy(`group:${id}`); // not the id itself, which would show Add as "Adding…"
+  // Something about a card's sender, kept for all their mail: their group (people.own_group; "" = no group), or
+  // "mute": stop showing their mail.
+  async function sender(id: string, body: { action: "group"; group: string } | { action: "mute" }) {
+    setBusy(`${body.action}:${id}`); // not the id itself, which would show Add as "Adding…"
     setError(null);
     try {
-      const r = await fetch("/api/mail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action: "group", group }) });
+      const r = await fetch("/api/mail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, ...body }) });
       const data = await r.json().catch(() => null);
       if (Array.isArray(data)) {
         setList(data);
         setGrouping(null);
-      } else setError(data?.error ?? "Couldn't save the group. Try again.");
+      } else setError(data?.error ?? "Couldn't save that. Try again.");
     } finally {
       setBusy(null);
     }
   }
+  const saveGroup = (id: string, group: string) => sender(id, { action: "group", group });
 
   const now = new Date();
   const filters = useFilters(list, [
@@ -319,6 +321,12 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                 <button type="button" disabled={!!busy} onClick={() => answer(f.id, "dismiss")} className="rounded-full border border-line px-3 py-1 text-xs hover:border-ink/40 disabled:opacity-50">
                   Not now
                 </button>
+                {/* Undone in Settings → Read my email. */}
+                {f.sender_email && (
+                  <button type="button" disabled={!!busy} onClick={() => sender(f.id, { action: "mute" })} title={`Don't read mail from ${f.sender_email} any more. Undo in Settings.`} className="ml-auto rounded-full px-2 py-1 text-xs text-muted hover:text-ink disabled:opacity-50">
+                    {busy === `mute:${f.id}` ? "Stopping…" : "Stop this sender"}
+                  </button>
+                )}
               </div>
               </div>
             </motion.li>
@@ -519,7 +527,7 @@ export function MailSetting({ gmail, on: initial, remind: remindAt, onChange, ac
         {active ? "On: new emails are read within a minute of arriving" : "Off"}
       </p>
       <p className="mt-2 text-xs text-muted">
-        Almanac&rsquo;s AI reads new emails in your Primary inbox and spots meetings, calls, deadlines and requests (&ldquo;call me
+        Almanac&rsquo;s AI reads new emails in your inbox (not Promotions or Social), from people or systems, and spots meetings, calls, deadlines and requests (&ldquo;call me
         tomorrow at 4&rdquo;, &ldquo;submit this by Friday&rdquo;, &ldquo;please review the draft&rdquo;). Requests and deadlines become
         to-dos with who sent them and a link to the email; a request with no deadline is due the next day (you can change it before Add). With Ask me
         first, they wait for you to press Add; with Automatic, they go straight onto your calendar. It never invites or replies to anyone. Email text goes to the AI service to be read and
@@ -568,6 +576,7 @@ export function MailSetting({ gmail, on: initial, remind: remindAt, onChange, ac
       {active && <RemindSetting initial={remindAt} onSaved={(remind) => onChange({ remind })} />}
       {error && <p className="mt-2 text-xs text-accent">Couldn&apos;t save. Try again.</p>}
       {gmail && <OlderMail />}
+      {gmail && <MutedSenders />}
     </div>
   );
 }
@@ -643,6 +652,45 @@ function RemindSetting({ initial, onSaved }: { initial: TaskRemind; onSaved: (r:
   );
 }
 
+// "Senders you stopped" (Stop this sender, on an email card): Read again takes one back. Shown only when there are any.
+function MutedSenders() {
+  const [list, setList] = useState<{ email: string; name: string }[]>([]);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    fetch("/api/mail?muted=1")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => Array.isArray(d) && setList(d), () => {});
+  }, []);
+  async function unmute(email: string) {
+    setError(false);
+    const r = await fetch("/api/mail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "unmute", email }) }).catch(() => null);
+    const d = await r?.json().catch(() => null);
+    if (Array.isArray(d)) setList(d);
+    else setError(true);
+  }
+  if (!list.length) return null;
+  return (
+    <div className="mt-5 border-t border-line pt-4">
+      <p className="font-medium">Senders you stopped</p>
+      <p className="mt-1 text-xs text-muted">Their emails aren&rsquo;t read for meetings, deadlines and requests. Read again brings new ones back.</p>
+      <ul className="mt-3 divide-y divide-line rounded-2xl border border-line bg-surface">
+        {list.map((p) => (
+          <li key={p.email} className="flex items-center gap-3 px-4 py-2.5">
+            <span className="min-w-0 flex-1 truncate" title={p.email}>
+              {p.name && p.name !== p.email ? `${p.name} · ` : ""}
+              <span className="text-muted">{p.email}</span>
+            </span>
+            <button type="button" onClick={() => unmute(p.email)} className="shrink-0 rounded-full border border-line px-3 py-1 text-xs hover:border-ink/40">
+              Read again
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && <p className="mt-1 text-xs text-accent">Couldn&apos;t save. Try again.</p>}
+    </div>
+  );
+}
+
 // "Read older emails": new here, read your latest 30 emails once for what's still to come. A page at a time (each
 // call reads one page), until the server says there's no more. The free AI takes only so much a minute: when it's
 // full, wait as long as it says and ask for the same page again. Cancel stops it (what's read so far stays read).
@@ -684,7 +732,7 @@ function OlderMail() {
     <div className="mt-5 border-t border-line pt-4">
       <p className="font-medium">Read older emails</p>
       <p className="mt-1 text-xs text-muted">
-        New here? Read your latest 30 emails in the Primary inbox once, to find meetings, calls and deadlines that are still to come, with their links.
+        New here? Read your latest 30 emails in your inbox (not Promotions or Social) once, to find meetings, calls and deadlines that are still to come, with their links.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" onClick={run} disabled={busy} className="rounded-full border border-line px-4 py-2 text-sm hover:border-ink/40 disabled:opacity-60">
