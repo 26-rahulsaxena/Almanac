@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchTitle, joinStep, linksOf, parseFinds, senderEmail, senderName, senders, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
+import { batchTitle, joinStep, linksOf, parseFinds, prompt, senderEmail, senderName, senders, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
 
 const TZ = "Asia/Kolkata";
 const now = new Date("2026-11-12T11:20:00+05:30"); // Thursday
@@ -64,6 +64,11 @@ describe("checking the AI's answer", () => {
     expect(parseFinds({ finds: [req] }, 1, now, TZ)[0]).toMatchObject({ who: "Students", batch: "Verify documents" });
     expect(parseFinds({ finds: [{ ...req, who: "other", batch: "null" }] }, 1, now, TZ)[0]).toMatchObject({ who: null, batch: null });
     expect(parseFinds({ finds: [{ ...ok, who: "clients!", batch: "Calls" }] }, 1, now, TZ)[0]).toMatchObject({ who: "Clients", batch: null });
+  });
+  it("the reader's own group fixes go to the AI, a removed group as none", () => {
+    const p = prompt([], now, TZ, "", ["Faculty"], [{ email: "a@x.com", group: "Faculty" }, { email: "b@y.com", group: "" }]);
+    expect(p).toContain("a@x.com → Faculty; b@y.com → no group.");
+    expect(prompt([], now, TZ)).not.toContain("corrections");
   });
 });
 

@@ -1,6 +1,6 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { setMailOn, setTaskRemind, type MailState } from "@/app/actions";
 import { EVERY_CHOICES, hourLabel, MAX_LISTS, PRESETS, type RemindMode, type TaskRemind } from "@/lib/task-remind";
 import type { Account } from "@/lib/accounts";
@@ -72,6 +72,8 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
   const [picked, setPicked] = useState<Record<string, { date: string; time: string }>>({});
   const [noInvite, setNoInvite] = useState<Set<string>>(new Set()); // meetings and calls with Invite unticked
   const [changing, setChanging] = useState<Set<string>>(new Set()); // cards with Change open: your own date and time
+  const [grouping, setGrouping] = useState<{ id: string; text: string } | null>(null); // the card whose sender's group is being set
+  const uid = useId(); // the list can show twice (page and mail pop-up): ids stay apart
   const computer = useSyncExternalStore(noChanges, onComputer, () => false); // a mouse: reply in Gmail on the web
 
   useEffect(() => {
@@ -95,6 +97,22 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
       else if (data?.list) setList(data.list);
       if (!r.ok) setError(data?.error === "reauth" ? "Google needs you to sign in again." : (data?.error ?? "Couldn't add it. Try again."));
       else if (action === "add") onCalendarChange();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // A sender's group, set by you: for all their mail (people.own_group); "" = no group.
+  async function saveGroup(id: string, group: string) {
+    setBusy(`group:${id}`); // not the id itself, which would show Add as "Adding…"
+    setError(null);
+    try {
+      const r = await fetch("/api/mail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action: "group", group }) });
+      const data = await r.json().catch(() => null);
+      if (Array.isArray(data)) {
+        setList(data);
+        setGrouping(null);
+      } else setError(data?.error ?? "Couldn't save the group. Try again.");
     } finally {
       setBusy(null);
     }
@@ -127,6 +145,11 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
         <FilterBar filters={filters} id="mail-filters" />
       </div>
       {!cards.length && <p className="mt-3 text-xs text-muted">Nothing here matches these filters.</p>}
+      <datalist id={`${uid}-groups`}>
+        {[...new Set(list.map((f) => f.sender_group).filter(Boolean))].map((g) => (
+          <option key={g} value={g!} />
+        ))}
+      </datalist>
       <ul className="mt-3 space-y-3">
         <AnimatePresence initial={false}>
           {cards.map((f) => {
@@ -161,7 +184,20 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                   <p className="break-words font-medium text-ink">
                     {f.sender}
                     {f.role && <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium">{f.role}</span>}
-                    {f.sender_group && <span className="ml-1.5 rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">{f.sender_group}</span>}
+                    {/* The AI's guess at their group; tap to set it yourself (kept for all their mail, and taught to the AI). */}
+                    {f.sender_email ? (
+                      <button
+                        type="button"
+                        aria-expanded={grouping?.id === f.id}
+                        onClick={() => setGrouping(grouping?.id === f.id ? null : { id: f.id, text: f.sender_group ?? "" })}
+                        title={`Set ${f.sender}'s group`}
+                        className={`ml-1.5 rounded-full border border-line px-2 py-0.5 text-[11px] text-muted hover:border-ink/40 hover:text-ink ${f.sender_group ? "" : "border-dashed"}`}
+                      >
+                        {f.sender_group ?? "+ Group"}
+                      </button>
+                    ) : (
+                      f.sender_group && <span className="ml-1.5 rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">{f.sender_group}</span>
+                    )}
                   </p>
                   {f.sender_email && f.sender.toLowerCase() !== f.sender_email && (
                     <a href={replyLink(f, f.sender_email, computer)} target={computer ? "_blank" : undefined} rel="noopener noreferrer" className="block break-all text-muted hover:text-ink hover:underline">
@@ -170,6 +206,40 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                   )}
                 </div>
               </div>
+              {grouping?.id === f.id && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveGroup(f.id, grouping.text);
+                  }}
+                  className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl bg-ink/[0.04] p-2.5 text-xs"
+                >
+                  <label htmlFor={`${uid}-group-${f.id}`} className="w-full text-muted">
+                    {f.sender}’s group, for all their emails:
+                  </label>
+                  <input
+                    id={`${uid}-group-${f.id}`}
+                    list={`${uid}-groups`}
+                    value={grouping.text}
+                    onChange={(e) => setGrouping({ id: f.id, text: e.target.value })}
+                    maxLength={24}
+                    autoFocus
+                    placeholder="e.g. Faculty, Clients, Team"
+                    className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 py-1.5"
+                  />
+                  <button type="submit" disabled={!!busy || !grouping.text.trim()} className="rounded-full bg-ink px-3 py-1 font-medium text-paper disabled:opacity-50">
+                    Save
+                  </button>
+                  {f.sender_group && (
+                    <button type="button" disabled={!!busy} onClick={() => saveGroup(f.id, "")} className="rounded-full border border-line px-3 py-1 hover:border-ink/40 disabled:opacity-50">
+                      No group
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setGrouping(null)} className="rounded-full px-2 py-1 text-muted hover:text-ink">
+                    Cancel
+                  </button>
+                </form>
+              )}
               {f.summary && <p className="mt-2 break-words leading-snug">{f.summary}</p>}
               {f.batch && (
                 <p className="mt-1 text-xs text-muted">

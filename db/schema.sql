@@ -460,3 +460,6 @@ alter table calendar_sync enable row level security;
 -- The minute job's copy of the calendar list (calendar.ts listCalendars), read again every 10 min or when an account changes.
 alter table users add column if not exists cal_list jsonb;
 alter table users add column if not exists cal_list_at timestamptz;
+-- The group you set for a sender yourself (tap the group on an email card): used instead of the AI's guess for their
+-- mail, and shown to the AI as an example for others. '' = you took the group off: none for them.
+alter table people add column if not exists own_group text; -- not sender_group: mail_finds joins people, and the name would clash

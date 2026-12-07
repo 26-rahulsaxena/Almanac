@@ -141,10 +141,18 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
           group by g order by max(created_at) desc limit 12) as groups
         from users where id = ${u.id}`
     : [];
+  // Groups the reader set themself: theirs, not the AI's, for those senders, and examples for the rest.
+  // shortcut: all corrections go in every prompt; cap or pick the nearest ones if someone makes hundreds.
+  const fixes = mails.length ? await sql<{ email: string; group: string }[]>`select email, own_group as group from people where user_id = ${u.id} and own_group is not null` : [];
+  const fixed = new Map(fixes.map((x) => [x.email, x.group || null]));
+  const groupFor = (from: string, who: string | null) => {
+    const e = senderEmail(from);
+    return e && fixed.has(e) ? (fixed.get(e) ?? null) : who;
+  };
   const finds: { f: Find; m: Mail }[] = [];
   for (let i = 0; i < mails.length; i += BATCH) {
     const batch = mails.slice(i, i + BATCH);
-    const raw = await askJson(SYSTEM, prompt(batch, now, u.timezone, profileLine(me?.profile), me?.groups ?? []), 60_000);
+    const raw = await askJson(SYSTEM, prompt(batch, now, u.timezone, profileLine(me?.profile), me?.groups ?? [], fixes), 60_000);
     for (const f of parseFinds(raw, batch.length, now, u.timezone)) finds.push({ f, m: batch[f.mail] });
   }
   // Read: only now that the AI has answered for all of them (if it failed, they're tried again next minute).
@@ -163,7 +171,7 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
     if (!when) continue;
     const [row] = await sql<MailFind[]>`
       insert into mail_finds (user_id, message_id, thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due, subject, links, sender_group, batch)
-      values (${u.id}, ${m.id}, ${m.thread ?? null}, ${f.kind}, ${f.title}, ${when.start}, ${when.end}, ${f.summary}, ${f.quote}, ${senderName(m.from).slice(0, 120)}, ${inbox.main ? null : inbox.email}, ${!!when.end && !f.time}, ${senderEmail(m.from)}, ${f.noDue}, ${m.subject}, ${m.links ?? []}, ${f.who}, ${f.batch})
+      values (${u.id}, ${m.id}, ${m.thread ?? null}, ${f.kind}, ${f.title}, ${when.start}, ${when.end}, ${f.summary}, ${f.quote}, ${senderName(m.from).slice(0, 120)}, ${inbox.main ? null : inbox.email}, ${!!when.end && !f.time}, ${senderEmail(m.from)}, ${f.noDue}, ${m.subject}, ${m.links ?? []}, ${groupFor(m.from, f.who)}, ${f.batch})
       on conflict do nothing
       returning ${sql.unsafe(FIELDS)}`;
     if (!row) continue;
@@ -292,3 +300,17 @@ export const waitingFinds = (userId: string, status: "waiting" | "dismissed" = "
           select 1 from google_accounts g where g.id = any(u.active_accounts)
             and (g.email = mail_finds.account_email or (mail_finds.account_email is null and g.is_main)))))
     order by p.role is null, start_at`;
+
+// You set the group of an email's sender yourself (null: no group): kept for that sender (people.own_group), so
+// their mail gets it instead of the AI's guess, and put on what's already found from them. False: no sender address.
+export async function setSenderGroup(userId: string, findId: string, group: string | null) {
+  const [f] = await sql<{ sender: string; email: string | null }[]>`
+    select sender, lower(sender_email) as email from mail_finds where id = ${findId} and user_id = ${userId}`;
+  if (!f?.email) return false;
+  await sql`
+    insert into people (user_id, email, name, own_group) values (${userId}, ${f.email}, ${f.sender.slice(0, 120)}, ${group ?? ""})
+    on conflict (user_id, email) do update set own_group = excluded.own_group`;
+  await sql`update mail_finds set sender_group = ${group} where user_id = ${userId} and lower(sender_email) = ${f.email}`;
+  await sql`update todos set sender_group = ${group} where user_id = ${userId} and lower(sender_email) = ${f.email}`;
+  return true;
+}

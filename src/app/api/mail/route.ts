@@ -1,7 +1,8 @@
 import { auth } from "@/auth";
 import { sql } from "@/lib/db";
 import { ReauthError } from "@/lib/google";
-import { addFind, FIELDS, waitingFinds, type MailFind } from "@/lib/mail";
+import { addFind, FIELDS, setSenderGroup, waitingFinds, type MailFind } from "@/lib/mail";
+import { groupOf } from "@/lib/mail-parse";
 import { waitingReplies } from "@/lib/follow-up";
 import { me } from "@/lib/planner";
 import { InvalidInput } from "@/lib/validate";
@@ -28,7 +29,13 @@ export async function POST(req: Request) {
   const u = await me(session?.user?.id);
   if (!u) return fail("signin", 401);
   const b = await req.json().catch(() => null);
-  if (!UUID.test(b?.id ?? "") || !["add", "dismiss", "restore", "unwait"].includes(b?.action)) return fail("Invalid request");
+  if (!UUID.test(b?.id ?? "") || !["add", "dismiss", "restore", "unwait", "group"].includes(b?.action)) return fail("Invalid request");
+  // { action: "group", id, group }: the sender's group, set by you ("" or none: no group).
+  if (b.action === "group") {
+    if (typeof b.group !== "string" || b.group.length > 60) return fail("Invalid group");
+    if (!(await setSenderGroup(u.id, b.id, groupOf(b.group)))) return fail("This email has no sender address to remember.");
+    return Response.json(await waitingFinds(u.id));
+  }
   if (b.action === "unwait") {
     await sql`update mail_waiting set status = 'dismissed' where id = ${b.id} and user_id = ${u.id}`;
     return Response.json(await waitingReplies(u.id));
