@@ -367,6 +367,16 @@ export function CalendarApp({
   const searching = q.length >= 2;
   const docked = mounted && wide && pinned && (section === "calendar" || searching);
   const calOpen = calMenu || docked;
+  // Pinned, the drawer starts under the header, so the header and its buttons stay in view.
+  const headerRef = useRef<HTMLElement>(null);
+  const [headerH, setHeaderH] = useState(0);
+  useEffect(() => {
+    const h = headerRef.current;
+    if (!h) return;
+    const seen = new ResizeObserver(() => setHeaderH(h.offsetHeight));
+    seen.observe(h);
+    return () => seen.disconnect();
+  }, []);
   useEffect(() => {
     if (!searching) return;
     const t = setTimeout(() => {
@@ -854,8 +864,9 @@ export function CalendarApp({
   }, [found]);
 
   return (
-    <div className={`flex flex-1 flex-col ${docked ? "pr-[22rem]" : ""}`}>
-      <header className="sticky top-0 z-20 border-b border-line bg-paper/85 pt-[env(safe-area-inset-top)] backdrop-blur">
+    // --dock: the pinned drawer's width, so the floating buttons (new, Ask Almanac) stay left of it.
+    <div className="flex flex-1 flex-col" style={{ "--dock": docked ? "22rem" : "0px" } as React.CSSProperties}>
+      <header ref={headerRef} className="sticky top-0 z-20 border-b border-line bg-paper/85 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="flex w-full items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-1 lg:flex-none lg:gap-2">
             <button
@@ -1044,7 +1055,7 @@ export function CalendarApp({
       {/* The calendar runs to the bottom of the screen (on wide screens Priorities too) and scrolls on underneath;
           phones' other pages get room at the bottom so nothing ends up under the bar and the + / Ask Almanac buttons. */}
       {/* overflow-x-clip: pages sliding in from the side mustn't widen the page, or phones zoom out and the bar drops off-screen. */}
-      <div className={`w-full flex-1 overflow-x-clip px-3 py-4 sm:px-6 lg:pb-0 ${tab === "calendar" ? "max-lg:pb-0" : "max-lg:pb-48"}`}>
+      <div className={`w-full flex-1 overflow-x-clip px-3 py-4 sm:px-6 lg:pb-0 ${docked ? "sm:pr-[23.5rem]" : ""} ${tab === "calendar" ? "max-lg:pb-0" : "max-lg:pb-48"}`}>
         {/* The side panel slides out over the calendar. It stays mounted while closed (inert), so its panels
             keep their state and don't reload every time it opens. */}
         <AnimatePresence>
@@ -1133,7 +1144,8 @@ export function CalendarApp({
           animate={{ x: calOpen ? 0 : "105%" }}
           transition={{ type: "spring", damping: 32, stiffness: 340 }}
           onKeyDown={(e) => e.key === "Escape" && !docked && setCalMenu(false)}
-          className={`fixed inset-y-0 right-0 z-50 w-[min(22rem,88vw)] overflow-y-auto border-l border-line bg-paper px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] ${docked ? "z-30" : "shadow-2xl"}`}
+          style={docked ? { top: headerH } : undefined}
+          className={`fixed inset-y-0 right-0 w-[min(22rem,88vw)] overflow-y-auto border-l border-line bg-paper px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] ${docked ? "z-10" : "z-50 shadow-2xl"}`}
         >
           <div className="mb-4 flex items-center justify-between">
             <span className="mr-auto font-serif text-2xl">Calendar</span>

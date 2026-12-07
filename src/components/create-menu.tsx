@@ -42,7 +42,7 @@ export function CreateMenu({
 
   return (
     // Phones: above Ask Almanac, which sits above the bottom bar.
-    <div ref={ref} className="fixed bottom-[4.75rem] right-5 z-30 flex flex-col items-end gap-2 max-lg:bottom-[calc(9.75rem+env(safe-area-inset-bottom))]">
+    <div ref={ref} className="fixed bottom-[4.75rem] right-[calc(1.25rem+var(--dock,0px))] z-30 flex flex-col items-end gap-2 max-lg:bottom-[calc(9.75rem+env(safe-area-inset-bottom))]">
       <AnimatePresence>
         {open && (
           <motion.ul
