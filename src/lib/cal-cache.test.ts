@@ -23,6 +23,11 @@ describe("stale", () => {
     expect(stale(row({ channel_expires: null }), "c", now)).toBe(true);
     expect(stale(row({ channel_expires: ago(1) }), "c", now)).toBe(true);
   });
+  it("reads Google's holiday calendars every 30 min", () => {
+    const id = "en.indian#holiday@group.v.calendar.google.com";
+    expect(stale(row({ channel_expires: null, fetched_at: ago(29) }), id, now)).toBe(false);
+    expect(stale(row({ channel_expires: null, fetched_at: ago(30) }), id, now)).toBe(true);
+  });
   it("reads Google Tasks every 5 min", () => {
     expect(stale(row({ channel_expires: null, fetched_at: ago(4) }), "tasks~a", now)).toBe(false);
     expect(stale(row({ channel_expires: null, fetched_at: ago(5) }), "tasks~a", now)).toBe(true);

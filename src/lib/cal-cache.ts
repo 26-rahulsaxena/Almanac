@@ -8,8 +8,9 @@ import { LOOKAHEAD_MS } from "./reminders";
 // changed instead of every minute. Google pings /api/google-push when a watched calendar changes.
 export const FULL_MS = 10 * 60_000; // read everything again at least this often, in case a ping was lost
 export const TASKS_MS = 5 * 60_000; // Google Tasks can't be watched
+const HOLIDAYS_MS = 30 * 60_000; // Google's holiday calendars can't be watched either, and hardly ever change
 const SLACK_MS = 30_000; // runs are a minute apart and land on the same second, so "10 min old" would miss by a hair
-const WINDOW_MS = LOOKAHEAD_MS + FULL_MS + 5 * 60_000; // a copy still covers the lookahead when it is next read
+const WINDOW_MS = LOOKAHEAD_MS + HOLIDAYS_MS + 5 * 60_000; // a copy still covers the lookahead when it is next read
 const WATCH_S = 7 * 24 * 60 * 60; // Google's longest channel for calendars
 const RENEW_MS = 24 * 60 * 60_000; // renew a channel this long before it ends
 const RETRY_MS = 24 * 60 * 60_000; // Google refused to watch a calendar (some can't be): ask again after this
@@ -25,11 +26,14 @@ export type Sync = {
   watch_failed_at: Date | null;
 };
 
+const holidays = (calendarId: string) => calendarId.endsWith("#holiday@group.v.calendar.google.com");
+
 // Whether the copy has to be read from Google again on this run.
 export function stale(s: Sync | undefined, calendarId: string, now: Date) {
   if (!s || (s.dirty_at && s.dirty_at >= s.fetched_at)) return true;
   const age = +now - +s.fetched_at + SLACK_MS;
   if (calendarId.startsWith(TASKS)) return age >= TASKS_MS;
+  if (holidays(calendarId)) return age >= HOLIDAYS_MS;
   return age >= FULL_MS || !(s.channel_expires && s.channel_expires > now); // no live channel: read every minute
 }
 
@@ -82,7 +86,7 @@ async function watch(userId: string, calendarId: string, s: Sync | undefined, no
     watch_failed_at: s?.watch_failed_at ?? null,
   };
   const origin = appOrigin();
-  if (calendarId.startsWith(TASKS) || !origin.startsWith("https://")) return kept;
+  if (calendarId.startsWith(TASKS) || holidays(calendarId) || !origin.startsWith("https://")) return kept;
   if (kept.channel_expires && +kept.channel_expires - +now > RENEW_MS) return kept;
   if (kept.watch_failed_at && +now - +kept.watch_failed_at < RETRY_MS) return kept;
   const id = crypto.randomUUID();
