@@ -9,10 +9,10 @@ const row = (o: object) => ({ calendar_id: "c", events: [], fetched_at: ago(1), 
 
 describe("stale", () => {
   it("reads a calendar it has no copy of", () => expect(stale(undefined, "c", now)).toBe(true));
-  it("keeps a watched copy until Google pings or 30 min pass", () => {
+  it("keeps a watched copy until Google pings or 10 min pass", () => {
     expect(stale(row({}), "c", now)).toBe(false);
-    expect(stale(row({ fetched_at: ago(29) }), "c", now)).toBe(false);
-    expect(stale(row({ fetched_at: ago(30) }), "c", now)).toBe(true);
+    expect(stale(row({ fetched_at: ago(9) }), "c", now)).toBe(false);
+    expect(stale(row({ fetched_at: ago(10) }), "c", now)).toBe(true);
   });
   it("reads again after a ping, also one that came while it was being read", () => {
     expect(stale(row({ dirty_at: ago(0) }), "c", now)).toBe(true);

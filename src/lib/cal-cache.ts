@@ -6,9 +6,9 @@ import { LOOKAHEAD_MS } from "./reminders";
 
 // The minute job's copy of each calendar (calendar_sync in db/schema.sql), so it asks Google only when something
 // changed instead of every minute. Google pings /api/google-push when a watched calendar changes.
-export const FULL_MS = 30 * 60_000; // read everything again at least this often, in case a ping was lost
+export const FULL_MS = 10 * 60_000; // read everything again at least this often, in case a ping was lost
 export const TASKS_MS = 5 * 60_000; // Google Tasks can't be watched
-const SLACK_MS = 30_000; // runs are a minute apart and land on the same second, so "30 min old" would miss by a hair
+const SLACK_MS = 30_000; // runs are a minute apart and land on the same second, so "10 min old" would miss by a hair
 const WINDOW_MS = LOOKAHEAD_MS + FULL_MS + 5 * 60_000; // a copy still covers the lookahead when it is next read
 const WATCH_S = 7 * 24 * 60 * 60; // Google's longest channel for calendars
 const RENEW_MS = 24 * 60 * 60_000; // renew a channel this long before it ends
@@ -33,7 +33,7 @@ export function stale(s: Sync | undefined, calendarId: string, now: Date) {
   return age >= FULL_MS || !(s.channel_expires && s.channel_expires > now); // no live channel: read every minute
 }
 
-// The calendar list, from the copy unless it is 30 min old.
+// The calendar list, from the copy unless it is 10 min old.
 export async function cachedCalendars(userId: string, now: Date): Promise<Cal[]> {
   const [u] = await sql<{ cal_list: Cal[] | null; cal_list_at: Date | null }[]>`select cal_list, cal_list_at from users where id = ${userId}`;
   if (u?.cal_list && u.cal_list_at && +now - +u.cal_list_at + SLACK_MS < FULL_MS) return u.cal_list;
