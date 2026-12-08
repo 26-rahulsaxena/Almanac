@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 vi.mock("@/auth", () => ({ MAIL_READ: "", FREEBUSY_SCOPE: "" })); // assistant.ts reads email settings through mail.ts
-import { plainText, rewriteAsk } from "./assistant";
+import { plainText, repliesText, rewriteAsk } from "./assistant";
 
 test("markdown in a reply becomes plain readable text", () => {
   const reply = [
@@ -53,4 +53,20 @@ test("a Hinglish question answered in English or Devanagari is asked again, in H
   expect(rewriteAsk("ICICI ka mail kyun nahi dikhta?", "Aapne is sender ko stop kiya hai, isliye ye nahi aata.")).toBeNull();
   expect(rewriteAsk("What is the main thing today?", "The main thing is your 5 pm deadline.")).toBeNull();
   expect(rewriteAsk("मेरा कल क्या है?", "कल आपकी 2 बैठकें हैं।")).toBeNull();
+});
+
+test("reply lists keep the two directions apart", () => {
+  const text = repliesText([
+    { to_name: "Asha", to_email: "asha@x.org", subject: "Room for Friday?", snippet: "Can you confirm the room?", days: 1, owed: true },
+    { to_name: null, to_email: "dean@x.org", subject: "Leave request", snippet: null, days: 4, owed: false },
+  ]);
+  expect(text).toContain('- from Asha <asha@x.org> · "Room for Friday?" · 1 day · Can you confirm the room?');
+  expect(text).toContain('You\'re waiting for their reply (1):\n- to dean@x.org · "Leave request" · 4 days');
+  expect(repliesText([])).toContain("Waiting for your reply (0):\n- none");
+});
+
+test("closing filler goes, a real offer stays", () => {
+  expect(plainText("- Read your calendar\n\nI always ask first. Let me know what you'd like to do!")).toBe("- Read your calendar\n\nI always ask first.");
+  expect(plainText("Done.\n\nHope this helps!")).toBe("Done.");
+  expect(plainText("Free 4-6 pm. Let me know if I should book it.")).toBe("Free 4-6 pm. Let me know if I should book it.");
 });

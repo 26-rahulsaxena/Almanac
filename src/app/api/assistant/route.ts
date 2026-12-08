@@ -75,7 +75,9 @@ const openAiTools = tools.map((t) => ({ type: "function", function: { name: t.na
 // The OpenAI chat-completions format, which Groq, Google Gemini and most free providers accept.
 async function askOpenAiStyle(sys: string, turns: Turn[], act: Act) {
   const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
-  const model = process.env.AI_MODEL || "openai/gpt-oss-120b";
+  let model = process.env.AI_MODEL || "openai/gpt-oss-120b";
+  // A smaller model with its own free allowance answers once the main one is used up for the day (all users share it).
+  const fallback = process.env.AI_FALLBACK_MODEL ?? (process.env.AI_BASE_URL ? "" : "openai/gpt-oss-20b");
   const messages: ChatMessage[] = [{ role: "system", content: sys }, ...turns.map((t) => ({ role: t.role, content: t.text }))];
   for (let step = 0; step < MAX_STEPS; step++) {
     let res: Response;
@@ -88,7 +90,14 @@ async function askOpenAiStyle(sys: string, turns: Turn[], act: Act) {
       });
       // Free tiers cap tokens per minute; when the wait is short, wait it out instead of failing.
       const wait = Number(res.headers.get("retry-after"));
-      if (res.status !== 429 || attempt === 3 || !(wait <= 20)) break;
+      // Groq's free tier asks for ~15-25 s waits once a question uses two or three tool rounds.
+      if (res.status !== 429 || attempt === 3) break;
+      if (!(wait <= 30)) {
+        if (!fallback || model === fallback) break;
+        console.warn("Assistant: switching to", fallback);
+        model = fallback;
+        continue;
+      }
       await new Promise((r) => setTimeout(r, (wait || 1) * 1000 + 300));
     }
     if (!res.ok) {
