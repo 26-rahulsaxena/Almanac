@@ -472,3 +472,10 @@ alter table people add column if not exists mail_muted boolean not null default 
 alter table mail_finds add column if not exists meant_for text; -- no people column of this name (mail_finds joins people)
 alter table users add column if not exists known_as text[] not null default '{}';
 alter table users add column if not exists not_me text[] not null default '{}';
+-- One waiting card per conversation: cards from before that rule, and from a reply or forward of the same ask, go.
+-- The newest email's card stays (of one email's several, the first found, its main one).
+delete from mail_finds where id in (
+  select id from (
+    select id, row_number() over (partition by user_id, coalesce(thread_id, message_id) order by first desc, created_at) as n
+    from (select *, min(created_at) over (partition by user_id, message_id) as first from mail_finds where status = 'waiting') x
+  ) w where n > 1);

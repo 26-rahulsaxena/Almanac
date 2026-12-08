@@ -185,8 +185,16 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
   const free = (from: Date, to: Date, minutes: number) => freeSlots(busy, from, to, minutes)[0]?.start ?? null;
 
   const saved: MailFind[] = [];
+  // One card per conversation: oldest first, so a later reply or forward (often the same ask again) takes the place
+  // of the card still waiting from earlier in it. Older mail read later never replaces a newer card.
+  finds.sort((a, b) => +a.m.sent - +b.m.sent);
   for (const { f, m } of finds) {
     if (f.noDue && +now - +m.sent > NO_DUE_DAYS * 86_400_000) continue;
+    const thread = m.thread ?? m.id;
+    const [before] = await sql<{ waiting: boolean; same: boolean }[]>`
+      select bool_or(status = 'waiting') as waiting, bool_or(status = 'added' and lower(title) = lower(${f.title})) as same
+      from mail_finds where user_id = ${u.id} and coalesce(thread_id, message_id) = ${thread} and message_id <> ${m.id}`;
+    if (before?.same || (older && before?.waiting)) continue; // already a to-do, or a newer card is waiting
     const when = whenOf(f, now, u.timezone, free);
     if (!when) continue;
     const [row] = await sql<MailFind[]>`
@@ -195,6 +203,12 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
       on conflict do nothing
       returning ${sql.unsafe(FIELDS)}`;
     if (!row) continue;
+    // Deleted, not dismissed: it was replaced, not turned down (dismissed ones teach the AI what they don't want).
+    if (before?.waiting) {
+      const gone = await sql<{ id: string }[]>`delete from mail_finds where user_id = ${u.id} and coalesce(thread_id, message_id) = ${thread} and message_id <> ${m.id} and status = 'waiting' returning id`;
+      const ids = new Set(gone.map((g) => g.id));
+      for (let i = saved.length - 1; i >= 0; i--) if (ids.has(saved[i].id)) saved.splice(i, 1);
+    }
     if (when.end) busy.push({ start: when.start.toISOString(), end: when.end.toISOString(), allDay: false, busy: true }); // the next find won't take this time
     if (u.plan_mode === "auto" && !row.pick_time && !row.meant_for) await addFind(u, row, calendars);
     saved.push(row);
