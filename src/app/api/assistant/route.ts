@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { auth } from "@/auth";
-import { plainText, run, system, tools } from "@/lib/assistant";
+import { plainText, rewriteAsk, run, system, tools } from "@/lib/assistant";
 import { ReauthError } from "@/lib/google";
 import { sql } from "@/lib/db";
 import { learned } from "@/lib/learned";
@@ -15,6 +15,8 @@ import { InvalidInput } from "@/lib/validate";
 
 const CLAUDE_MODEL = "claude-opus-5-5";
 const MAX_STEPS = 8; // tool rounds per question
+// For a rewrite only: nothing is done twice.
+const noTools: Act = async () => ({ text: "Don't use tools now: only rewrite your last reply.", isError: true });
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 
 type Turn = { role: "user" | "assistant"; text: string };
@@ -151,7 +153,14 @@ export async function POST(req: Request) {
     const history = turns.slice(turns.findIndex((t) => t.role === "user")).map((t) => ({ role: t.role, text: t.text }));
     const [[extra], habits] = await Promise.all([sql<{ profile: unknown; memories: string[] }[]>`select profile, memories from users where id = ${u.id}`, learned(u.id, u.timezone)]);
     const sys = system(session?.user?.name ?? "the user", u, now, profileLine(extra?.profile), extra?.memories ?? [], habits);
-    const reply = await (claude ? askClaude : askOpenAiStyle)(sys, history, act);
+    const ask = claude ? askClaude : askOpenAiStyle;
+    let reply = await ask(sys, history, act);
+    // Free models answer Hinglish in English or Devanagari now and then: asked once more, in the user's own way.
+    const again = reply && rewriteAsk(history.at(-1)!.text, reply);
+    if (again) {
+      const better = await ask(sys, [...history, { role: "assistant", text: reply! }, { role: "user", text: again }], noTools).catch(() => null);
+      if (better && !rewriteAsk(history.at(-1)!.text, better)) reply = better;
+    }
     const text = reply === null ? "That took too many steps. Try asking in smaller parts." : plainText(reply) || "Done.";
     return Response.json({ reply: text, changed });
   } catch (err) {

@@ -127,7 +127,7 @@ export function Assistant({ open, onOpenChange, onChanged }: { open: boolean; on
                   key={i}
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-sm leading-relaxed ${
+                  className={`max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm leading-relaxed ${
                     t.role === "user" ? "ml-auto rounded-br-md bg-ink text-paper" : "rounded-bl-md bg-ink/[0.05]"
                   }`}
                 >
