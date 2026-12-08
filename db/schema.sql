@@ -467,3 +467,8 @@ alter table people add column if not exists own_group text; -- not sender_group:
 -- "Stop showing mail from this sender" (on an email card): their mail isn't read for meetings and requests any more.
 -- Taken back in Settings → Read my email.
 alter table people add column if not exists mail_muted boolean not null default false;
+-- "Is this for you?": the role, group or code an email gave a task to, when it's not known to be the reader (the card
+-- asks); and their answers, which the AI reads with each email: roles they are (known_as) and aren't (not_me).
+alter table mail_finds add column if not exists meant_for text; -- no people column of this name (mail_finds joins people)
+alter table users add column if not exists known_as text[] not null default '{}';
+alter table users add column if not exists not_me text[] not null default '{}';

@@ -22,7 +22,7 @@ const HOURS = Array.from({ length: 25 }, (_, h) => h); // 0 (12 am) … 24 (midn
 // sender_email: their address (null on finds from before it was kept; Add reads it from the email then).
 // no_due: a request that gave no deadline; Almanac set the next day. role: the sender is someone you marked important.
 // subject and links: the email's own (empty on finds from before they were kept).
-type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject?: string; links?: string[]; role?: string | null; inbox?: string; sender_group?: string | null; batch?: string | null };
+type Find = { id: string; thread_id: string; kind: "meeting" | "call" | "deadline" | "request"; title: string; start_at: string; end_at: string | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject?: string; links?: string[]; role?: string | null; inbox?: string; sender_group?: string | null; batch?: string | null; meant_for?: string | null };
 
 const noChanges = () => () => {};
 const onComputer = () => matchMedia("(pointer: fine)").matches;
@@ -103,8 +103,8 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
   }
 
   // Something about a card's sender, kept for all their mail: their group (people.own_group; "" = no group), or
-  // "mute": stop showing their mail.
-  async function sender(id: string, body: { action: "group"; group: string } | { action: "mute" }) {
+  // "mute": stop showing their mail. Or "for": whether you're the role or group the email gave it to.
+  async function sender(id: string, body: { action: "group"; group: string } | { action: "mute" } | { action: "for"; mine: boolean }) {
     setBusy(`${body.action}:${id}`); // not the id itself, which would show Add as "Adding…"
     setError(null);
     try {
@@ -243,6 +243,20 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                 </form>
               )}
               {f.summary && <p className="mt-2 break-words leading-snug">{f.summary}</p>}
+              {/* The email gave it to a role or group: your answer counts for all such mail. No goes to Skipped. */}
+              {f.meant_for && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl bg-ink/[0.04] px-3 py-2 text-xs">
+                  <span className="mr-auto">
+                    For <span className="font-medium text-ink">{f.meant_for}</span>. Is that you?
+                  </span>
+                  <button type="button" disabled={!!busy} onClick={() => sender(f.id, { action: "for", mine: true })} className="rounded-full bg-ink px-3 py-1 font-medium text-paper disabled:opacity-50">
+                    {busy === `for:${f.id}` ? "Saving…" : "Yes, that’s me"}
+                  </button>
+                  <button type="button" disabled={!!busy} onClick={() => sender(f.id, { action: "for", mine: false })} className="rounded-full border border-line px-3 py-1 hover:border-ink/40 disabled:opacity-50">
+                    No
+                  </button>
+                </div>
+              )}
               {f.batch && (
                 <p className="mt-1 text-xs text-muted">
                   Alike requests go on one to-do: <span className="font-medium text-ink">{f.batch}</span>, a step each.

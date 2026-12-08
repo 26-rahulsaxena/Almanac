@@ -9,7 +9,7 @@ import { askJson, hasAi } from "./ai";
 import { listCalendars, type Cal } from "./calendar";
 import { sql } from "./db";
 import { GoogleError, googleAs, type GoogleAccount } from "./google";
-import { gmailLink, header, linksOf, parseFinds, prompt, readerLine, senderEmail, senderName, invite, SYSTEM, textOf, whenOf, type Find, type Kind, type Mail, type Part, type Who, batchTitle, joinStep, senders, type CheckItem } from "./mail-parse";
+import { forReader, gmailLink, header, linksOf, parseFinds, prompt, readerLine, sameRole, senderEmail, senderName, invite, SYSTEM, type Past, textOf, whenOf, type Find, type Kind, type Mail, type Part, type Who, batchTitle, joinStep, senders, type CheckItem } from "./mail-parse";
 export { batchTitle, type CheckItem };
 import { profileLine } from "./profile";
 import { midnightIn } from "./reminders";
@@ -34,8 +34,9 @@ type Inbox = GoogleAccount & { email: string; since: Date | null };
 // no_due: a request that gave no deadline (start_at is the end of the next day).
 // role: the sender is someone you marked important (Settings → Planning), only on the Email tab's lists.
 // sender_group: the sender's group as the AI named it for this person ("Students", "Clients"). batch: routine work's shared name (mail-parse.ts).
-export type MailFind = { id: string; message_id: string; thread_id: string; kind: Kind; title: string; start_at: Date; end_at: Date | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject: string; links: string[]; role?: string | null; sender_group: Who | null; batch: string | null };
-export const FIELDS = "id, message_id, coalesce(thread_id, message_id) as thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due, subject, links, sender_group, batch";
+// meant_for: the role or group the email gave it to, when it's not known to be you: the card asks "Is that you?".
+export type MailFind = { id: string; message_id: string; thread_id: string; kind: Kind; title: string; start_at: Date; end_at: Date | null; summary: string; quote: string; sender: string; account_email: string | null; pick_time: boolean; sender_email: string | null; no_due: boolean; subject: string; links: string[]; role?: string | null; sender_group: Who | null; batch: string | null; meant_for: string | null };
+export const FIELDS = "id, message_id, coalesce(thread_id, message_id) as thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due, subject, links, sender_group, batch, meant_for";
 const NO_DUE_DAYS = 3; // a request with no deadline counts only from an email this recent, not a month-old "please check"
 
 // Users whose mail is due a read (switched on, Gmail allowed in at least one of their Google accounts, not already
@@ -92,8 +93,8 @@ async function scanUser(u: MailUser, now: Date) {
   }
   if (!saved.length) return 0;
 
-  // Automatic adds what has a time; one you pick a time for waits either way.
-  const waiting = saved.filter((s) => u.plan_mode !== "auto" || s.pick_time);
+  // Automatic adds what has a time; one you pick a time for, or may not be yours, waits either way.
+  const waiting = saved.filter((s) => u.plan_mode !== "auto" || s.pick_time || s.meant_for);
   const added = saved.length - waiting.length;
   const line = saved.map((s) => `${s.title} · ${s.pick_time ? "pick a time" : whenText(s, u.timezone)}`).join(" · ");
   await sendPush(
@@ -137,8 +138,8 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
   // Who the reader is (their name and address names: mail to many may name them either way), their role, and the
   // groups their mail was sorted into before, so groups fit them and stay the same names.
   const [me] = mails.length
-    ? await sql<{ name: string | null; handles: string[]; profile: unknown; groups: string[] }[]>`
-        select name, array(select split_part(email, '@', 1) from google_accounts where user_id = ${u.id}) as handles, profile, array(
+    ? await sql<{ name: string | null; handles: string[]; profile: unknown; known_as: string[]; not_me: string[]; groups: string[] }[]>`
+        select name, array(select split_part(email, '@', 1) from google_accounts where user_id = ${u.id}) as handles, profile, known_as, not_me, array(
           select g from (select sender_group as g, created_at from todos where user_id = ${u.id} and sender_group is not null
                          union all select sender_group, created_at from mail_finds where user_id = ${u.id} and sender_group is not null) x
           group by g order by max(created_at) desc limit 12) as groups
@@ -152,11 +153,27 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
     const e = senderEmail(from);
     return e && fixed.has(e) ? (fixed.get(e) ?? null) : who;
   };
+  // Cards you answered lately: what you kept and turned down teaches the AI what work you want. In Automatic mode
+  // finds are added without you, so only what you turned down counts.
+  const past = mails.length
+    ? (
+        await sql<{ title: string; sender: string; status: string }[]>`
+          select title, sender, status from mail_finds
+          where user_id = ${u.id} and (status = 'dismissed' or (status = 'added' and ${u.plan_mode} = 'ask'))
+          order by created_at desc limit 20`
+      ).map((p): Past => ({ title: p.title, sender: p.sender, kept: p.status === "added" }))
+    : [];
+  const knownAs = me?.known_as ?? [];
+  const notMe = me?.not_me ?? [];
+  const about = readerLine(me?.name, me?.handles ?? [], profileLine(me?.profile), knownAs, notMe);
   const finds: { f: Find; m: Mail }[] = [];
   for (let i = 0; i < mails.length; i += BATCH) {
     const batch = mails.slice(i, i + BATCH);
-    const raw = await askJson(SYSTEM, prompt(batch, now, u.timezone, readerLine(me?.name, me?.handles ?? [], profileLine(me?.profile)), me?.groups ?? [], fixes), 60_000);
-    for (const f of parseFinds(raw, batch.length, now, u.timezone)) finds.push({ f, m: batch[f.mail] });
+    const raw = await askJson(SYSTEM, prompt(batch, now, u.timezone, about, me?.groups ?? [], fixes, past), 60_000);
+    for (const f of parseFinds(raw, batch.length, now, u.timezone)) {
+      const meantFor = forReader(f.meantFor, knownAs, notMe);
+      if (meantFor !== false) finds.push({ f: { ...f, meantFor }, m: batch[f.mail] });
+    }
   }
   // Read: only now that the AI has answered for all of them (if it failed, they're tried again next minute).
   await sql`insert into mail_seen ${sql(fresh.map((message_id) => ({ user_id: u.id, message_id })))} on conflict do nothing`;
@@ -173,13 +190,13 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
     const when = whenOf(f, now, u.timezone, free);
     if (!when) continue;
     const [row] = await sql<MailFind[]>`
-      insert into mail_finds (user_id, message_id, thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due, subject, links, sender_group, batch)
-      values (${u.id}, ${m.id}, ${m.thread ?? null}, ${f.kind}, ${f.title}, ${when.start}, ${when.end}, ${f.summary}, ${f.quote}, ${senderName(m.from).slice(0, 120)}, ${inbox.main ? null : inbox.email}, ${!!when.end && !f.time}, ${senderEmail(m.from)}, ${f.noDue}, ${m.subject}, ${m.links ?? []}, ${groupFor(m.from, f.who)}, ${f.batch})
+      insert into mail_finds (user_id, message_id, thread_id, kind, title, start_at, end_at, summary, quote, sender, account_email, pick_time, sender_email, no_due, subject, links, sender_group, batch, meant_for)
+      values (${u.id}, ${m.id}, ${m.thread ?? null}, ${f.kind}, ${f.title}, ${when.start}, ${when.end}, ${f.summary}, ${f.quote}, ${senderName(m.from).slice(0, 120)}, ${inbox.main ? null : inbox.email}, ${!!when.end && !f.time}, ${senderEmail(m.from)}, ${f.noDue}, ${m.subject}, ${m.links ?? []}, ${groupFor(m.from, f.who)}, ${f.batch}, ${f.meantFor})
       on conflict do nothing
       returning ${sql.unsafe(FIELDS)}`;
     if (!row) continue;
     if (when.end) busy.push({ start: when.start.toISOString(), end: when.end.toISOString(), allDay: false, busy: true }); // the next find won't take this time
-    if (u.plan_mode === "auto" && !row.pick_time) await addFind(u, row, calendars);
+    if (u.plan_mode === "auto" && !row.pick_time && !row.meant_for) await addFind(u, row, calendars);
     saved.push(row);
   }
   return done(saved);
@@ -330,4 +347,29 @@ export async function setSenderGroup(userId: string, findId: string, group: stri
   await sql`update mail_finds set sender_group = ${group} where user_id = ${userId} and lower(sender_email) = ${f.email}`;
   await sql`update todos set sender_group = ${group} where user_id = ${userId} and lower(sender_email) = ${f.email}`;
   return true;
+}
+
+// "Is this for you?" on a card the email gave to a role or group ("Coordinators"): its answer, kept for all mail.
+export async function answerFor(userId: string, findId: string, mine: boolean) {
+  const [f] = await sql<{ meant_for: string | null }[]>`select meant_for from mail_finds where id = ${findId} and user_id = ${userId}`;
+  if (f?.meant_for) await setReaderName(userId, f.meant_for, mine);
+}
+
+const MAX_NAMES = 20;
+// A role, group or code the reader is (mine), isn't (false), or forget it (null): kept in users.known_as / not_me, which
+// the AI reads with each email. Cards waiting on that question stop asking (yes) or go to Skipped (no).
+export async function setReaderName(userId: string, name: string, mine: boolean | null) {
+  const n = name.trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!n) throw new InvalidInput("Say which role, group or code.");
+  const [u] = await sql<{ known_as: string[]; not_me: string[] }[]>`select known_as, not_me from users where id = ${userId}`;
+  if (!u) return;
+  const keep = (list: string[], add: boolean) => [...list.filter((x) => !sameRole(x, n)), ...(add ? [n] : [])].slice(-MAX_NAMES);
+  await sql`update users set known_as = ${keep(u.known_as, mine === true)}, not_me = ${keep(u.not_me, mine === false)} where id = ${userId}`;
+  if (mine === null) return;
+  const asking = await sql<{ id: string; meant_for: string }[]>`
+    select id, meant_for from mail_finds where user_id = ${userId} and status = 'waiting' and meant_for is not null`;
+  const ids = asking.filter((x) => sameRole(x.meant_for, n)).map((x) => x.id);
+  if (!ids.length) return;
+  if (mine) await sql`update mail_finds set meant_for = null where id = any(${ids})`;
+  else await sql`update mail_finds set status = 'dismissed' where id = any(${ids})`;
 }

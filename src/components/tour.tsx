@@ -38,7 +38,7 @@ const IDEAS = [
   },
   {
     title: "It reads your email for you",
-    text: "Meetings, deadlines and requests in your email become to-dos. Tap a sender’s group to fix it, or stop their mail.",
+    text: "Meetings, deadlines and requests in your email become to-dos. It learns from what you add or skip, and asks when a task may not be yours. Tap a sender’s group to fix it, or stop their mail.",
     art: (
       <>
         <rect x="8" y="16" width="48" height="34" rx="7" {...s} />

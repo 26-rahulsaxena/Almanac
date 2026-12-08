@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
 import { sql } from "@/lib/db";
 import { ReauthError } from "@/lib/google";
-import { addFind, FIELDS, muteSender, mutedSenders, setSenderGroup, unmuteSender, waitingFinds, type MailFind } from "@/lib/mail";
+import { addFind, answerFor, FIELDS, muteSender, mutedSenders, setSenderGroup, unmuteSender, waitingFinds, type MailFind } from "@/lib/mail";
 import { groupOf } from "@/lib/mail-parse";
 import { waitingReplies } from "@/lib/follow-up";
 import { me } from "@/lib/planner";
@@ -36,10 +36,16 @@ export async function POST(req: Request) {
     await unmuteSender(u.id, b.email);
     return Response.json(await mutedSenders(u.id));
   }
-  if (!UUID.test(b?.id ?? "") || !["add", "dismiss", "restore", "unwait", "group", "mute"].includes(b?.action)) return fail("Invalid request");
+  if (!UUID.test(b?.id ?? "") || !["add", "dismiss", "restore", "unwait", "group", "mute", "for"].includes(b?.action)) return fail("Invalid request");
   // { action: "mute", id }: stop showing mail from this card's sender (answers with the fresh list).
   if (b.action === "mute") {
     if (!(await muteSender(u.id, b.id))) return fail("This email has no sender address to remember.");
+    return Response.json(await waitingFinds(u.id));
+  }
+  // { action: "for", id, mine }: "Is this for you?" answered, for every email to that role or group (answers with the fresh list).
+  if (b.action === "for") {
+    if (typeof b.mine !== "boolean") return fail("Invalid request");
+    await answerFor(u.id, b.id, b.mine);
     return Response.json(await waitingFinds(u.id));
   }
   // { action: "group", id, group }: the sender's group, set by you ("" or none: no group).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchTitle, invite, joinStep, linksOf, parseFinds, prompt, readerLine, senderEmail, senderName, senders, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
+import { batchTitle, forReader, invite, joinStep, linksOf, parseFinds, prompt, readerLine, senderEmail, senderName, senders, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
 
 const TZ = "Asia/Kolkata";
 const now = new Date("2026-11-12T11:20:00+05:30"); // Thursday
@@ -47,7 +47,7 @@ describe("checking the AI's answer", () => {
   const ok = { mail: 1, kind: "call", title: "Call with Priya", date: "2026-11-13", time: "16:00", part: "any", minutes: 30, summary: "Wants a call", quote: "call tomorrow at 4" };
   it("keeps a well-formed find", () => {
     expect(parseFinds({ finds: [ok] }, 1, now, TZ)).toEqual([
-      { mail: 0, kind: "call", title: "Call with Priya", summary: "Wants a call", quote: "call tomorrow at 4", day: "2026-11-13", time: "16:00", part: "any", minutes: 30, noDue: false, who: null, batch: null },
+      { mail: 0, kind: "call", title: "Call with Priya", summary: "Wants a call", quote: "call tomorrow at 4", day: "2026-11-13", time: "16:00", part: "any", minutes: 30, noDue: false, who: null, batch: null, meantFor: null },
     ]);
   });
   it("a missing summary is just empty", () => expect(parseFinds({ finds: [{ ...ok, summary: 7 }] }, 1, now, TZ)[0].summary).toBe(""));
@@ -84,10 +84,27 @@ describe("checking the AI's answer", () => {
     expect(p).toContain("a@x.com → Faculty; b@y.com → no group.");
     expect(prompt([], now, TZ)).not.toContain("corrections");
   });
+  it("roles the reader said are or aren't them go to the AI", () => {
+    expect(readerLine("Asha", [], "", ["Coordinators"], ["Hostel wardens"])).toBe("Name: Asha. They are (they said so): Coordinators. They are not (they said so): Hostel wardens.");
+  });
+  it("a task given to a role is asked about, unless the reader already answered", () => {
+    expect(forReader("Coordinators", [], [])).toBe("Coordinators");
+    expect(forReader("the coordinator", ["Coordinators"], [])).toBeNull();
+    expect(forReader("Coordinators!", [], ["coordinator"])).toBe(false);
+    expect(forReader(null, [], ["x"])).toBeNull();
+    const req = { mail: 1, kind: "request", title: "Send list", date: "2026-11-14" };
+    expect(parseFinds({ finds: [{ ...req, for: "Class reps" }] }, 1, now, TZ)[0].meantFor).toBe("Class reps");
+    expect(parseFinds({ finds: [{ ...req, for: "null" }] }, 1, now, TZ)[0].meantFor).toBeNull();
+  });
+  it("cards the reader kept or turned down lately go to the AI", () => {
+    const p = prompt([], now, TZ, "", [], [], [{ title: "Send brief", sender: "Placement Cell", kept: true }, { title: "Mark attendance", sender: "Admin", kept: false }]);
+    expect(p).toContain('kept "Send brief" from Placement Cell; turned down "Mark attendance" from Admin.');
+    expect(prompt([], now, TZ)).not.toContain("recent cards");
+  });
 });
 
 describe("when it goes on the calendar", () => {
-  const f: Find = { mail: 0, kind: "call", title: "Call", summary: "", quote: "", day: "2026-11-13", time: "16:00", part: "any", minutes: 30, noDue: false, who: null, batch: null };
+  const f: Find = { mail: 0, kind: "call", title: "Call", summary: "", quote: "", day: "2026-11-13", time: "16:00", part: "any", minutes: 30, noDue: false, who: null, batch: null, meantFor: null };
   const none = () => null;
   it("an exact time", () => {
     expect(whenOf(f, now, TZ, none)).toEqual({ start: new Date("2026-11-13T16:00:00+05:30"), end: new Date("2026-11-13T16:30:00+05:30") });

@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+vi.mock("@/auth", () => ({ MAIL_READ: "", FREEBUSY_SCOPE: "" })); // assistant.ts reads email settings through mail.ts
 import { plainText } from "./assistant";
 
 test("markdown in a reply becomes plain readable text", () => {
