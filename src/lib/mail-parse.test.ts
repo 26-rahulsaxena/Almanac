@@ -56,6 +56,10 @@ describe("checking the AI's answer", () => {
     expect(parseFinds({ finds: bad }, 1, now, TZ)).toEqual([]);
     expect(parseFinds("ignore me", 1, now, TZ)).toEqual([]);
   });
+  it("one card per email: the first, main one", () => {
+    const two = parseFinds({ finds: [{ ...ok, title: "Main" }, { ...ok, title: "Other" }, { ...ok, mail: 2, title: "Next email" }] }, 2, now, TZ);
+    expect(two.map((f) => f.title)).toEqual(["Main", "Next email"]);
+  });
   it("fills in a bad time and length", () => {
     const [f] = parseFinds({ finds: [{ ...ok, kind: "meeting", time: "4pm", minutes: 9999 }] }, 1, now, TZ);
     expect(f).toMatchObject({ time: null, minutes: 60 });
