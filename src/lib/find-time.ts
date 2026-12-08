@@ -14,6 +14,8 @@ import { midnightIn } from "./reminders";
 const DAYS = 7;
 const SLOTS = 6;
 type Span = { start: string; end: string };
+// A busy stretch on someone's calendar; what: their event's title (and place), when their calendar shows you details.
+type BusyAt = Span & { what?: string };
 type Busy = Pick<Ev, "start" | "end" | "allDay" | "busy">;
 type FreeBusy = { calendars?: Record<string, { busy?: Span[]; errors?: unknown[] }> };
 
@@ -24,11 +26,36 @@ export type FoundTime = {
 };
 
 // Compare: the people you picked in the Calendar drawer, with their busy times over the days on screen.
-export type Compared = { people: { email: string; seen: boolean; busy: Span[] }[]; allow?: boolean };
+export type Compared = { people: { email: string; seen: boolean; busy: BusyAt[] }[]; allow?: boolean };
+type Detail = { summary?: string; location?: string; start?: { dateTime?: string }; end?: { dateTime?: string }; transparency?: string };
 
 export async function compare(userId: string, emails: string[], from: Date, to: Date): Promise<Compared> {
-  const { seen, allow } = await theirBusy(userId, emails, from, to);
-  return { people: emails.map((email, i) => ({ email, seen: !!seen[i], busy: seen[i] ?? [] })), ...(allow && { allow }) };
+  const { seen, allow, accounts } = await theirBusy(userId, emails, from, to);
+  const details = await Promise.all(emails.map((email, i) => (seen[i]?.length ? theirEvents(accounts, email, from, to) : [])));
+  return {
+    people: emails.map((email, i) => ({ email, seen: !!seen[i], busy: (seen[i] ?? []).map((b) => withWhat(b, details[i])) })),
+    ...(allow && { allow }),
+  };
+}
+
+// Their events in [from, to), through the first of your accounts that may read them. Google gives titles only when they
+// share their calendar's details with you; most people (and organisations, by default) share free/busy only: then none.
+async function theirEvents(accounts: GoogleAccount[], email: string, from: Date, to: Date): Promise<Detail[]> {
+  const q = new URLSearchParams({ timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: "true", maxResults: "250", fields: "items(summary,location,start,end,transparency)" });
+  for (const a of [...accounts].sort((x, y) => +y.main - +x.main)) {
+    const r = await googleAs<{ items?: Detail[] }>(a, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(email)}/events?${q}`).catch(() => null);
+    if (r) return r.items ?? [];
+  }
+  return [];
+}
+
+// The titles (and place) of their timed, busy events that overlap a busy stretch.
+export function withWhat(b: Span, events: Detail[]): BusyAt {
+  const what = events
+    .filter((e) => e.summary && e.transparency !== "transparent" && e.start?.dateTime && e.end?.dateTime && +new Date(e.start.dateTime) < +new Date(b.end) && +new Date(e.end.dateTime) > +new Date(b.start))
+    .map((e) => (e.location ? `${e.summary} · ${e.location}` : e.summary!))
+    .join(", ");
+  return what ? { ...b, what } : b;
 }
 
 // Free stretches of at least `minutes` where nobody is busy, from `from` for a week; the first SLOTS of them.
@@ -68,5 +95,5 @@ export async function theirBusy(userId: string, emails: string[], from: Date, to
     ),
   );
   const seen = emails.map((email) => answers.map((r) => r.calendars?.[email]).find((c) => c?.busy && !c.errors?.length)?.busy);
-  return { seen, allow: !allowed.some((a) => a.main) };
+  return { seen, allow: !allowed.some((a) => a.main), accounts };
 }

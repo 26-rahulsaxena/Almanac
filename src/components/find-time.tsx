@@ -130,7 +130,7 @@ export function useCompare(from: Date, to: Date, mounted: boolean) {
         .filter((p) => emails.includes(p.email))
         .flatMap((p): Ev[] => {
           const title = `Busy · ${nameFor(p.email, people.find((x) => x.email === p.email)?.name).split(" ")[0]}`;
-          return p.busy.map((b, i) => ({ id: `${p.email}-${i}`, calendarId: COMPARE + p.email, title, start: b.start, end: b.end, allDay: false, busy: true, isOrganizer: false }));
+          return p.busy.map((b, i) => ({ id: `${p.email}-${i}`, calendarId: COMPARE + p.email, title: b.what ? `${title} · ${b.what}` : title, start: b.start, end: b.end, allDay: false, busy: true, isOrganizer: false }));
         }),
     [data, emails, people],
   );
