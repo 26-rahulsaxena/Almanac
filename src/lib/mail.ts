@@ -9,7 +9,7 @@ import { askJson, hasAi } from "./ai";
 import { listCalendars, type Cal } from "./calendar";
 import { sql } from "./db";
 import { GoogleError, googleAs, type GoogleAccount } from "./google";
-import { gmailLink, header, linksOf, parseFinds, prompt, senderEmail, senderName, invite, SYSTEM, textOf, whenOf, type Find, type Kind, type Mail, type Part, type Who, batchTitle, joinStep, senders, type CheckItem } from "./mail-parse";
+import { gmailLink, header, linksOf, parseFinds, prompt, readerLine, senderEmail, senderName, invite, SYSTEM, textOf, whenOf, type Find, type Kind, type Mail, type Part, type Who, batchTitle, joinStep, senders, type CheckItem } from "./mail-parse";
 export { batchTitle, type CheckItem };
 import { profileLine } from "./profile";
 import { midnightIn } from "./reminders";
@@ -134,10 +134,11 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
     if (text) mails.push({ id: m.id, thread: m.threadId, from: header(m.payload, "From"), subject: header(m.payload, "Subject").slice(0, 200), sent: new Date(+m.internalDate), text, links: linksOf(m.payload) });
   }
 
-  // The reader's role and the groups their mail was sorted into before, so groups fit them and stay the same names.
+  // Who the reader is (their name and address names: mail to many may name them either way), their role, and the
+  // groups their mail was sorted into before, so groups fit them and stay the same names.
   const [me] = mails.length
-    ? await sql<{ profile: unknown; groups: string[] }[]>`
-        select profile, array(
+    ? await sql<{ name: string | null; handles: string[]; profile: unknown; groups: string[] }[]>`
+        select name, array(select split_part(email, '@', 1) from google_accounts where user_id = ${u.id}) as handles, profile, array(
           select g from (select sender_group as g, created_at from todos where user_id = ${u.id} and sender_group is not null
                          union all select sender_group, created_at from mail_finds where user_id = ${u.id} and sender_group is not null) x
           group by g order by max(created_at) desc limit 12) as groups
@@ -154,7 +155,7 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
   const finds: { f: Find; m: Mail }[] = [];
   for (let i = 0; i < mails.length; i += BATCH) {
     const batch = mails.slice(i, i + BATCH);
-    const raw = await askJson(SYSTEM, prompt(batch, now, u.timezone, profileLine(me?.profile), me?.groups ?? [], fixes), 60_000);
+    const raw = await askJson(SYSTEM, prompt(batch, now, u.timezone, readerLine(me?.name, me?.handles ?? [], profileLine(me?.profile)), me?.groups ?? [], fixes), 60_000);
     for (const f of parseFinds(raw, batch.length, now, u.timezone)) finds.push({ f, m: batch[f.mail] });
   }
   // Read: only now that the AI has answered for all of them (if it failed, they're tried again next minute).
