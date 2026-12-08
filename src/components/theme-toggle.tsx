@@ -26,12 +26,12 @@ function stored(key: string, fallback: string) {
   }
 }
 
-// Dark or light from what's saved: the saved theme, the time of day (Day/Night: light 6 am to 7 pm, the same hours as
-// layout.tsx's script), or the device's (System). Every look has both.
+// Dark or light from what's saved: the saved theme, the time of day (Day/Night, also when nothing is saved: light 6 am
+// to 7 pm, the same hours as layout.tsx's script), or the device's (System). Every look has both.
 function applyDark() {
-  const theme = stored("theme", "");
+  const theme = stored("theme", "auto");
   const h = new Date().getHours();
-  const dark = theme === "dark" || (theme === "auto" && (h < 6 || h >= 19)) || (!theme && matchMedia("(prefers-color-scheme: dark)").matches);
+  const dark = theme === "dark" || (theme === "auto" && (h < 6 || h >= 19)) || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("dark", dark);
 }
 
@@ -45,14 +45,13 @@ function switchNow(change: () => void) {
 }
 
 // Light, Dark, Day/Night (light by day, dark by night, switching on its own) or System (follows the phone's or
-// computer's setting, live: see layout.tsx). System is no saved theme; the top bar's button saves Light or Dark.
+// computer's setting, live: see layout.tsx). Nothing saved is Day/Night; the top bar's button saves Light or Dark.
 const MODES = { light: "Light", dark: "Dark", auto: "Day/Night", system: "System" };
 export function ThemeMode() {
-  const [mode, setMode] = useState(() => stored("theme", "system"));
+  const [mode, setMode] = useState(() => stored("theme", "auto"));
   function pick(next: string) {
     try {
-      if (next === "system") localStorage.removeItem("theme");
-      else localStorage.setItem("theme", next);
+      localStorage.setItem("theme", next);
     } catch {}
     switchNow(applyDark);
     setMode(next);
@@ -97,13 +96,13 @@ function HueSlider({ label, value, onChange }: { label: string; value: number; o
 
 // The look: Paper (warm, solid; light or dark), Frost (cool white and blue, like Google Calendar; light or dark),
 // Ember (smoky glass with a warm glow in a colour you pick; light or dark) or Sky (glass over the colours of Home's
-// sky, which follows the time of day; light or dark). Saved in this browser.
+// sky, which follows the time of day; light or dark; the default). Saved in this browser.
 const LOOKS = ["paper", "frost", "ember", "sky"] as const;
 type Look = (typeof LOOKS)[number];
 export function LookSettings() {
   const [look, setLook] = useState<Look>(() => {
-    const l = stored("look", "paper");
-    return (LOOKS as readonly string[]).includes(l) ? (l as Look) : "paper";
+    const l = stored("look", "sky");
+    return (LOOKS as readonly string[]).includes(l) ? (l as Look) : "sky";
   });
   const [emberHue, setEmberHue] = useState(() => Number(stored("emberHue", "44")));
   function hue(h: number) {

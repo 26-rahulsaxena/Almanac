@@ -119,8 +119,8 @@ export function PrioritiesPanel({ items, onAction, onOrder: saveOrder }: Props) 
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4 lg:pb-28">
           {groups.map(([label, list]) =>
             !list.length ? null : (
-              // Each section is one box: its 36px header row, and when open its cards inside it, below a line. 8px apart.
-              <div key={label} className="rounded-xl border border-line">
+              // Each section: its 36px header row, and when open its cards under it, with no box around them. 8px apart.
+              <div key={label}>
                 <h3>
                   <button
                     type="button"
@@ -137,7 +137,7 @@ export function PrioritiesPanel({ items, onAction, onOrder: saveOrder }: Props) 
                 </h3>
                 <Fold open={!closed.has(label)}>
                 {label === "Done" || !onOrder ? (
-                  <ol className="space-y-3 border-t border-line p-3">
+                  <ol className="space-y-3 pt-1 pb-3">
                     <AnimatePresence initial={false}>
                       {list.map((p, i) => (
                         <motion.li
@@ -155,7 +155,7 @@ export function PrioritiesPanel({ items, onAction, onOrder: saveOrder }: Props) 
                   </ol>
                 ) : (
                   // Drag a card by its handle to set your own order within this section; saved when it's let go.
-                  <Reorder.Group as="ol" axis="y" values={list.map((p) => p.key)} onReorder={(keys) => onOrder(keysWith(label, keys), false)} className="space-y-3 border-t border-line p-3">
+                  <Reorder.Group as="ol" axis="y" values={list.map((p) => p.key)} onReorder={(keys) => onOrder(keysWith(label, keys), false)} className="space-y-3 pt-1 pb-3">
                     <AnimatePresence initial={false}>
                       {list.map((p, i) => (
                         <Row
@@ -445,7 +445,7 @@ function Card({ p, onAction, grip }: { p: Priority; onAction: (a: PriorityAction
             )}
 
             {/* Three equal buttons that always fit on one line; the rarer actions are in the ⋮ menu at the top. */}
-            <div className="mt-4 grid grid-cols-[auto_1fr_1fr] gap-2">
+            <div className="mt-4 grid grid-cols-3 gap-2">
               <button type="button" disabled={busy} onClick={() => setMode(mode === "doing" ? null : "doing")} aria-expanded={mode === "doing"} className={`${big} bg-ink font-medium text-paper`}>
                 Doing it now
               </button>

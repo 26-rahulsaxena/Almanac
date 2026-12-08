@@ -131,6 +131,8 @@ function Faces({ roles }: { roles: string[] }) {
 }
 
 const LABEL = new Map<TileKey, string>(TILES);
+// Tiles with a bar, a chart or a title to read take two columns; the rest one.
+const WIDE = new Set<TileKey>(["booked", "free", "done", "next"]);
 const STEP: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
 
 // At a glance, at the top of Home: the tiles you picked in Settings → General → Home screen, in your order. Each
@@ -197,11 +199,12 @@ export function TodayTiles({ c, shown, onOpen, onArrange }: { c: Counts | null; 
       }
     >
       {arranging && <p className="mb-2 text-xs text-muted">Drag a tile to a new place, or select it and use the arrow keys.</p>}
-      <ul ref={list} aria-busy={!c} className="relative grid grid-cols-2 gap-2 xl:grid-cols-3">
+      {/* Each row only as tall as its tallest tile; dense fills the gap a wide tile would leave at a row's end. */}
+      <ul ref={list} aria-busy={!c} className="relative grid grid-flow-row-dense grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-4 xl:grid-cols-6">
         {keys.map((k, i) => {
           const { to, value, label, note, sub, tone, ink, art, side } = tile(k, c);
           return (
-            <motion.li key={k} layout transition={{ type: "spring", stiffness: 500, damping: 40 }} data-tile={k} className={held === k ? "relative z-10" : "relative"}>
+            <motion.li key={k} layout transition={{ type: "spring", stiffness: 500, damping: 40 }} data-tile={k} className={`relative min-w-0 ${WIDE.has(k) ? "col-span-2" : ""} ${held === k ? "z-10" : ""}`}>
               <button
                 type="button"
                 aria-label={arranging ? `Move ${LABEL.get(k)}: drag, or use the arrow keys` : undefined}
@@ -223,7 +226,7 @@ export function TodayTiles({ c, shown, onOpen, onArrange }: { c: Counts | null; 
                       }
                     : undefined
                 }
-                className={`block h-full w-full rounded-2xl border bg-surface px-3 py-2.5 text-left transition-[box-shadow,transform] ${
+                className={`flex h-full w-full flex-col justify-center rounded-2xl border bg-surface px-3 py-2.5 text-left transition-[box-shadow,transform] ${
                   arranging ? "cursor-grab touch-none select-none border-dashed border-ink/30 active:cursor-grabbing" : "border-line hover:border-ink/40"
                 } ${held === k ? "scale-105 shadow-lg ring-2 ring-accent" : ""}`}
                 style={tone ? { borderColor: tone, background: `color-mix(in srgb, ${tone} 10%, var(--surface))` } : undefined}
@@ -239,15 +242,17 @@ export function TodayTiles({ c, shown, onOpen, onArrange }: { c: Counts | null; 
                   </span>
                   {side}
                 </span>
-                <span className="mt-1 line-clamp-2 block text-xs text-muted">
-                  {label}
-                  {note && <span className="text-accent"> · {note}</span>}
+                {/* Number, words and picture kept together in the tile's middle; each on its own line, so nothing runs
+                    into anything else. */}
+                <span className="mt-1 block min-w-0">
+                  <span className="line-clamp-2 block text-xs break-words text-muted">{label}</span>
+                  {note && <span className="block truncate text-xs text-accent">{note}</span>}
+                  {sub && (
+                    <span className="mt-0.5 block truncate text-xs" style={{ color: sub[1] }}>
+                      {sub[0]}
+                    </span>
+                  )}
                 </span>
-                {sub && (
-                  <span className="mt-0.5 block text-xs" style={{ color: sub[1] }}>
-                    {sub[0]}
-                  </span>
-                )}
                 {art}
               </button>
             </motion.li>

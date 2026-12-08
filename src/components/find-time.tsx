@@ -5,6 +5,8 @@ import type { Compared, FoundTime } from "@/lib/find-time";
 import type { Ev } from "@/lib/calendar";
 import { isAndroidApp, listenForAppSignIn, startAppSignIn } from "@/lib/android-app";
 import { formatTime } from "@/lib/time";
+import { nameFor } from "@/lib/compare-people";
+import { PeopleCombo } from "./people-combo";
 
 // Under Guests: when you and your guests are all free in the coming week (find-time.ts). Picking one sets the time.
 export function FindTime({ emails, date, minutes, onPick }: { emails: string[]; date: string; minutes: number; onPick: (start: Date, end: Date) => void }) {
@@ -80,12 +82,6 @@ export function FindTime({ emails, date, minutes, onPick }: { emails: string[]; 
 // Compare: people picked in the Calendar drawer, whose busy times show on your calendar as grey "Busy" blocks (only
 // for people Google lets you see, as with Find a time). Remembered on this device.
 export const COMPARE = "compare:"; // calendar id prefix of their busy blocks (never a real Google calendar id)
-// A short name: the known one without a leading roll number ("28 Samridhi Rai"), else from the address
-// ("28-samridhi.rai@x.in" → "Samridhi Rai").
-const nameFor = (email: string, known?: string) =>
-  known?.replace(/^[\d\s._-]+/, "") ||
-  email.split("@")[0].replace(/^[\d._-]+/, "").split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") ||
-  email;
 const COMPARE_COLORS = ["#8e8e93", "#7986cb", "#33b679", "#e67c73", "#f6bf26", "#039be5"];
 
 export function useCompare(from: Date, to: Date, mounted: boolean) {
@@ -151,22 +147,17 @@ export function ComparePeople({ emails, setEmails, people, nameOf, data, loading
   return (
     <>
       <h2 className="mt-6 font-mono text-xs uppercase tracking-[0.2em] text-muted">Compare with</h2>
-      <input
-        list="compare-people"
-        inputMode="email"
-        autoComplete="off"
-        aria-label="Compare with: search people or type an email"
+      <PeopleCombo
+        people={people}
+        skip={emails}
         value={text}
-        onChange={(e) => (people.some((p) => p.email === e.target.value) ? add(e.target.value) : setText(e.target.value))}
-        onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add(text))}
+        onText={setText}
+        onPick={add}
+        onKey={(e) => e.key === "Enter" && (e.preventDefault(), add(text))}
+        aria-label="Compare with: search people or type an email"
         placeholder="Search people or type an email"
         className="mt-3 w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm focus:border-ink/40 focus:outline-none"
       />
-      <datalist id="compare-people">
-        {people.map((p) => (
-          <option key={p.email} value={p.email} label={p.name || undefined} />
-        ))}
-      </datalist>
       <ul className="mt-2 flex flex-col gap-0.5">
         {emails.map((e) => (
           <li key={e} className="flex items-center gap-2.5 px-3 py-1 text-sm">

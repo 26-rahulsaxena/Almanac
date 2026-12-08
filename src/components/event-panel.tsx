@@ -25,6 +25,7 @@ import { SeverityChip } from "./priorities-panel";
 import { addDays, parseWhen } from "@/lib/time";
 import { useDialog } from "./use-dialog";
 import { FindTime } from "./find-time";
+import { PeopleCombo } from "./people-combo";
 import { Select } from "./select";
 import { TimeWheel } from "./time-wheel";
 
@@ -486,20 +487,16 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
                 Guests
               </label>
               {canEditGuests && (
-                <input
+                <PeopleCombo
                   id="guests"
-                  inputMode="email"
-                  autoComplete="off"
+                  people={people}
+                  skip={f.attendees.map((a) => a.email.toLowerCase())}
                   value={guestText}
-                  list="guest-people"
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    // Picked from the list: add them straight away.
-                    if (people.some((p) => p.email === v)) addGuests(v);
-                    else setGuestText(v);
-                  }}
-                  onKeyDown={(e) => {
-                    if (["Enter", ",", " ", ";"].includes(e.key)) {
+                  onText={setGuestText}
+                  onPick={addGuests}
+                  onKey={(e, listOpen) => {
+                    // A space while names are suggested is part of a name being searched ("samridhi r").
+                    if (["Enter", ",", ";"].includes(e.key) || (e.key === " " && !listOpen)) {
                       e.preventDefault();
                       addGuests(guestText);
                     }
@@ -508,13 +505,6 @@ export function EventPanel({ initial, event, calendars, priority, onDeadline, on
                   placeholder="Search people or type an email, then press Enter"
                   className={field}
                 />
-              )}
-              {canEditGuests && (
-                <datalist id="guest-people">
-                  {people.map((p) => (
-                    <option key={p.email} value={p.email} label={p.name || undefined} />
-                  ))}
-                </datalist>
               )}
               {me && (
                 <div role="group" aria-label="Going?" className="flex items-center gap-2 rounded-lg border border-line px-3 py-2">
