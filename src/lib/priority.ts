@@ -10,8 +10,6 @@ export type Category = "deadline" | "work" | "personal" | "leisure" | "other";
 export const WINDOW_DAYS = 30;
 // Meetings, classes and other plain events show only this far ahead; deadlines and tasks the whole window.
 export const NEAR_DAYS = 5;
-// A "complete by" date this close is shown in red.
-export const RED_DAYS = 15;
 // Do now: overdue or due within NOW_DAYS, or Critical/High and due within URGENT_DAYS, and only the NOW_MAX most
 // urgent of those (byPriority) so it stays a short list. Everything else is Do later.
 export const NOW_DAYS = 2;

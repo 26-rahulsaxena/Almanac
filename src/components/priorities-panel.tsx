@@ -5,7 +5,7 @@ import { Fold, TURN } from "./fold";
 import { useState, type ReactNode } from "react";
 import type { Priority } from "@/lib/priorities";
 import { Emph } from "./coach";
-import { CATEGORY_LABEL, latestSafe, laterOptions, RED_DAYS, SEVERITIES, splitNow, WINDOW_DAYS, withOrder, type Severity } from "@/lib/priority";
+import { CATEGORY_LABEL, latestSafe, laterOptions, SEVERITIES, splitNow, WINDOW_DAYS, withOrder, type Severity } from "@/lib/priority";
 
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 export const sevColor = (s: Severity) => `var(--sev-${s})`;
@@ -321,7 +321,7 @@ function Card({ p, onAction, onOpen, grip }: { p: Priority; onAction: (a: Priori
   const why = cut >= 0 ? p.reason.slice(0, cut) : p.reason;
   const left = cut >= 0 ? p.reason.slice(cut + 3) : null;
   const soon = +due - +now < 3 * 3_600_000;
-  const red = p.category === "deadline" && !done && +due - +now < RED_DAYS * 86_400_000;
+  const red = !done && +due < new Date(now).setHours(48, 0, 0, 0); // today or tomorrow (or overdue), event or to-do
   // "Deadline: submit…" → "Submit…": the chip and "Complete by" already say it's a deadline.
   const title = p.title.replace(/^(deadline|due)\s*[:–-]\s*/i, "").replace(/^./, (ch) => ch.toUpperCase());
   const when = p.allDay ? `${day(due, now)}, all day` : `${day(due, now)}, ${clock(due)}`;
