@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Box } from "./fold";
 import { setHomeTiles } from "@/app/actions";
-import { moveTile, TILES, type TileKey } from "@/lib/tiles";
+import { cleanTiles, DEFAULT_TILES, moveTile, TILES, type TileKey } from "@/lib/tiles";
 import type { TodayCounts } from "@/lib/today";
 
 export type Counts = TodayCounts;
@@ -135,7 +135,7 @@ const LABEL = new Map<TileKey, string>(TILES);
 const WIDE = new Set<TileKey>(["booked", "free", "done", "next"]);
 const STEP: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
 
-// At a glance, at the top of Home: the tiles you picked in Settings → General → Home screen, in your order. Each
+// At a glance, on Home (beside Priorities on wide screens): the tiles you picked in Settings → General → Home screen, in your order. Each
 // opens where it's from. Arrange: drag a tile onto another's place (or move it with the arrow keys), then Done;
 // each drop is saved (onArrange). c: the numbers (null while loading), read by Home.
 export function TodayTiles({ c, shown, onOpen, onArrange }: { c: Counts | null; shown: TileKey[]; onOpen: (t: TileTarget) => void; onArrange: (t: TileKey[]) => void }) {
@@ -200,11 +200,11 @@ export function TodayTiles({ c, shown, onOpen, onArrange }: { c: Counts | null; 
     >
       {arranging && <p className="mb-2 text-xs text-muted">Drag a tile to a new place, or select it and use the arrow keys.</p>}
       {/* Each row only as tall as its tallest tile; dense fills the gap a wide tile would leave at a row's end. */}
-      <ul ref={list} aria-busy={!c} className="relative grid grid-flow-row-dense grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-4 xl:grid-cols-6">
+      <ul ref={list} aria-busy={!c} className="relative grid grid-flow-row-dense grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-4">
         {keys.map((k, i) => {
           const { to, value, label, note, sub, tone, ink, art, side } = tile(k, c);
           return (
-            <motion.li key={k} layout transition={{ type: "spring", stiffness: 500, damping: 40 }} data-tile={k} className={`relative min-w-0 ${WIDE.has(k) ? "col-span-2" : ""} ${held === k ? "z-10" : ""}`}>
+            <motion.li key={k} layout transition={{ type: "spring", stiffness: 500, damping: 40 }} data-tile={k} className={`@container relative min-w-0 ${WIDE.has(k) ? "col-span-2" : ""} ${held === k ? "z-10" : ""}`}>
               <button
                 type="button"
                 aria-label={arranging ? `Move ${LABEL.get(k)}: drag, or use the arrow keys` : undefined}
@@ -240,7 +240,8 @@ export function TodayTiles({ c, shown, onOpen, onArrange }: { c: Counts | null; 
                   <span className={`block font-serif text-2xl leading-none ${c ? "" : "text-muted"}`} style={{ color: deep(tone ?? ink) }}>
                     {value}
                   </span>
-                  {side}
+                  {/* Only where it fits beside the number; the number already says it. */}
+                  {side && <span className="hidden shrink-0 @[7.5rem]:block">{side}</span>}
                 </span>
                 {/* Number, words and picture kept together in the tile's middle; each on its own line, so nothing runs
                     into anything else. */}
@@ -263,12 +264,25 @@ export function TodayTiles({ c, shown, onOpen, onArrange }: { c: Counts | null; 
   );
 }
 
-// Settings → General → Home screen: a box per tile. Saved at once; tiles: what Home shows now.
+const LAST_TILES = "almanac:tiles-before-off";
+
+// Settings → General → Home screen: Today at a glance on or off (off: no tiles saved), then a box per tile. Saved at
+// once; tiles: what Home shows now.
 export function HomeTileSettings({ tiles, onChange }: { tiles: TileKey[]; onChange: (t: TileKey[]) => void }) {
   const [error, setError] = useState(false);
-  function toggle(k: TileKey, on: boolean) {
+  // The tiles you had before switching it off, brought back when it's switched on again (kept on this device, so a
+  // reload or reopening Settings doesn't lose them).
+  const [last, setLast] = useState<TileKey[]>(() => {
+    if (tiles.length) return tiles;
+    try {
+      const saved = cleanTiles(JSON.parse(localStorage.getItem(LAST_TILES) ?? "null"));
+      return saved?.length ? saved : DEFAULT_TILES;
+    } catch {
+      return DEFAULT_TILES;
+    }
+  });
+  function save(next: TileKey[]) {
     const before = tiles;
-    const next = on ? [...tiles, k] : tiles.filter((t) => t !== k); // a new one goes last; drag it on Home
     onChange(next);
     setError(false);
     setHomeTiles(next).catch(() => {
@@ -276,15 +290,28 @@ export function HomeTileSettings({ tiles, onChange }: { tiles: TileKey[]; onChan
       setError(true);
     });
   }
+  const toggle = (k: TileKey, on: boolean) => save(on ? [...tiles, k] : tiles.filter((t) => t !== k)); // a new one goes last; drag it on Home
+  function glance(on: boolean) {
+    if (!on) {
+      setLast(tiles);
+      localStorage.setItem(LAST_TILES, JSON.stringify(tiles));
+    }
+    save(on ? last : []);
+  }
   return (
     <fieldset className="mt-1 grid gap-2 text-sm sm:grid-cols-2">
       <legend className="sr-only">Tiles on Home</legend>
-      {TILES.map(([k, label]) => (
-        <label key={k} className="flex items-center gap-2">
-          <input type="checkbox" className="accent-[var(--accent)]" checked={tiles.includes(k)} onChange={(e) => toggle(k, e.target.checked)} />
-          {label}
-        </label>
-      ))}
+      <label className="flex items-center gap-2 font-medium sm:col-span-2">
+        <input type="checkbox" role="switch" className="accent-[var(--accent)]" checked={tiles.length > 0} onChange={(e) => glance(e.target.checked)} />
+        Show Today at a glance
+      </label>
+      {tiles.length > 0 &&
+        TILES.map(([k, label]) => (
+          <label key={k} className="flex items-center gap-2">
+            <input type="checkbox" className="accent-[var(--accent)]" checked={tiles.includes(k)} onChange={(e) => toggle(k, e.target.checked)} />
+            {label}
+          </label>
+        ))}
       {error && (
         <p role="alert" className="text-xs text-accent sm:col-span-2">
           Couldn&apos;t save. Try again.

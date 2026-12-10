@@ -33,6 +33,7 @@ export type Priority = {
   laterCount: number;
   from?: string; // a to-do from an email: who asked, and the email in Gmail
   link?: string;
+  summary?: string; // and what that email asks, as Almanac read it when it found the to-do (mail_finds)
   rank?: number; // where you dragged it (users.priority_order); none: by date
   vip?: string; // from, or with, someone you marked important: their role ("HOD")
   person?: { email: string; name: string }; // and who they are, for the filter
@@ -43,7 +44,7 @@ export type Priority = {
 // The calendarId of a to-do from an email in Priorities (its eventId is the to-do's id).
 export const TODO = "todo";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-type MailTodo = { id: string; title: string; minutes: number; due_at: Date; sender: string | null; sender_email: string | null; mail_link: string; task_id: string | null; calendar_id: string | null; event_id: string | null; sender_group: Who | null; checklist: CheckItem[] };
+type MailTodo = { id: string; title: string; minutes: number; due_at: Date; sender: string | null; sender_email: string | null; mail_link: string; summary: string | null; task_id: string | null; calendar_id: string | null; event_id: string | null; sender_group: Who | null; checklist: CheckItem[] };
 
 // The to-do a Priorities item is (a "where" condition): the email to-do itself, or the to-do booked as that event.
 export const todoOf = (calendarId: string, eventId: string) =>
@@ -98,7 +99,12 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       select id, title, minutes, due_at, sender, sender_email from todos where user_id = ${userId} and not done and event_id is null`,
     // To-dos from email are listed, overdue ones too, until done.
     sql<MailTodo[]>`
-      select id, title, minutes, due_at, sender, sender_email, mail_link, task_id, calendar_id, event_id, sender_group, checklist from todos
+      select id, title, minutes, due_at, sender, sender_email, mail_link, task_id, calendar_id, event_id, sender_group, checklist,
+        -- The email the to-do came from (same Gmail conversation, the same title first): its summary, or the words that asked.
+        (select case when f.summary <> '' then f.summary when f.quote <> '' then '“' || f.quote || '”' end from mail_finds f
+          where f.user_id = todos.user_id and todos.mail_link like '%/' || coalesce(f.thread_id, f.message_id)
+          order by f.title = todos.title desc limit 1) as summary
+      from todos
       where user_id = ${userId} and not done and mail_link is not null and due_at < ${until}`,
     sql<{ priority_order: string[]; hours: Hours | null }[]>`select priority_order, profile->'hours' as hours from users where id = ${userId}`,
     importantPeople(userId),
@@ -203,6 +209,7 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       person: person && { email: person.email, name: person.name },
       from: t.sender ?? undefined,
       link: t.mail_link,
+      summary: t.summary ?? undefined,
       group: t.sender_group ?? undefined,
       steps: t.checklist.length ? t.checklist : undefined,
     });

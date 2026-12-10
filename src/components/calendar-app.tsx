@@ -269,7 +269,7 @@ export function CalendarApp({
   const showPriorities = useCallback(() => {
     setTab("priorities");
     setSection("home");
-    setTimeout(() => document.getElementById("things-to-do")?.scrollIntoView({ behavior: "smooth", block: "start" }), 350);
+    setTimeout(() => document.getElementById("priorities")?.scrollIntoView({ behavior: "smooth", block: "start" }), 350);
   }, []);
   // Swipe left / right (finger, or two fingers on a trackpad) for the next / previous day, week or month.
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
@@ -475,7 +475,12 @@ export function CalendarApp({
   );
 
   // Priorities: beside Home's list on wide screens, their own tab on phones: levels, Doing, Later, Done.
-  const priorityDetails = <PrioritiesPanel items={priorities} onAction={priorityAction} onOrder={priorityOrder} />;
+  const priorityDetails = <PrioritiesPanel
+      items={priorities}
+      onAction={priorityAction}
+      onOrder={priorityOrder}
+      onOpen={(p) => (p.calendarId === "todo" || p.calendarId.startsWith("tasks~") ? openTodos() : (openFromToday("calendar"), openDay(startOfDay(new Date(p.due)))))}
+    />;
   // The Email tab: what's waiting (or that nothing is), then the skipped ones, folded. The emails waiting for a reply
   // go beside them on wide screens (a right column), below them on phones.
   const mailFinds = (

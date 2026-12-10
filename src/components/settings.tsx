@@ -103,7 +103,7 @@ export function Settings(props: {
           </>
         ),
       },
-      { title: "Home screen", hint: `${props.tiles.length} of ${TILES.length} tiles at the top of Home`, body: <HomeTileSettings tiles={props.tiles} onChange={props.onTiles} /> },
+      { title: "Home screen", hint: props.tiles.length ? `Today at a glance: ${props.tiles.length} of ${TILES.length} tiles` : "Today at a glance is off", body: <HomeTileSettings tiles={props.tiles} onChange={props.onTiles} /> },
       { title: "How Almanac works", hint: "The main ideas on one page", body: <HowItWorks /> },
       {
         title: "Keyboard shortcuts",

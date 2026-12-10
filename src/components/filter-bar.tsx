@@ -1,6 +1,6 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EASE, TURN } from "./fold";
 
 // One way to filter a list (Priorities, Found in your email): each facet gives a card's value ("Today", "Priya
@@ -43,7 +43,7 @@ export function useFilters<T>(items: T[] | null | undefined, facets: Facet<T>[])
   return { groups, active, matches, set, clear: () => setPick({}) };
 }
 
-const chip = (on: boolean) =>
+export const chip = (on: boolean) =>
   `inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs transition-colors ${on ? "border-ink bg-ink text-paper" : "border-line hover:border-ink/40"}`;
 
 const Chevron = ({ up }: { up: boolean }) => (
@@ -54,7 +54,8 @@ const Chevron = ({ up }: { up: boolean }) => (
 
 // One line of chips, one per facet ("When ▾"); tapping one opens its choices in a small menu over the list, and
 // picking one closes it, so the list never moves down. A picked facet reads "When: Today", with × to take it off.
-export function FilterBar<T>({ filters, id }: { filters: ReturnType<typeof useFilters<T>>; id: string }) {
+// before: chips of your own at the start of the same scrolling row.
+export function FilterBar<T>({ filters, id, before }: { filters: ReturnType<typeof useFilters<T>>; id: string; before?: ReactNode }) {
   const [open, setOpen] = useState<{ key: string; left: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const { groups, active, set, clear } = filters;
@@ -76,7 +77,7 @@ export function FilterBar<T>({ filters, id }: { filters: ReturnType<typeof useFi
     };
   }, [open, id]);
 
-  if (!groups.length) return null;
+  if (!groups.length && !before) return null;
   const toggle = (key: string, el: HTMLElement) => {
     if (open?.key === key) return setOpen(null);
     const width = box.current!.clientWidth;
@@ -90,6 +91,7 @@ export function FilterBar<T>({ filters, id }: { filters: ReturnType<typeof useFi
   return (
     <div ref={box} className="relative">
       <div onScroll={() => setOpen(null)} className="-mx-1 flex gap-1.5 overflow-x-auto px-1">
+        {before}
         {/* Picked ones first, so a long "Show only: Has links ×" is never scrolled out of sight. */}
         {[...groups.filter((x) => picked(x.key)), ...groups.filter((x) => !picked(x.key))].map((x) => {
           const v = picked(x.key);
