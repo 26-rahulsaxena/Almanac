@@ -27,14 +27,9 @@ type Props = {
   onOpen?: (p: Priority) => void;
 };
 
-// Each kind's tag colour, mixed with the text colour so it reads in Day and Night alike.
-const KIND_COLOR: Record<Priority["category"], string> = {
-  deadline: "var(--sev-critical)",
-  work: "#1e6fd9",
-  personal: "#8e24aa",
-  leisure: "#2e8b57",
-  other: "#616161",
-};
+// What it is, as a tag: an event in your calendar or a to-do (from email or Google Tasks); mixed with the text colour so
+// it reads in Day and Night alike.
+const SOURCE_TAG = { event: ["Event", "#1e6fd9"], todo: ["To-do", "#8e24aa"] } as const;
 const STATE_LABEL: Record<Priority["status"], string> = { open: "Pending", doing: "Doing", later: "Later", stuck: "Stuck", done: "Done" };
 const tagStyle = (c: string) => ({ color: `color-mix(in srgb, ${c} 75%, var(--ink))`, background: `color-mix(in srgb, ${c} 14%, transparent)`, borderColor: `color-mix(in srgb, ${c} 30%, transparent)` });
 
@@ -289,7 +284,7 @@ function Row({ p, i, onAction, onOpen, onSave, onMove }: { p: Priority; i: numbe
 // One priority as a checklist row: tick it when it's done (untick to undo), when it's due, Open (the email, the
 // to-do or its day), and its level, kind and state. Doing it now, Later, I'm stuck and Hide are in the ⋮ menu.
 function Card({ p, onAction, onOpen, grip }: { p: Priority; onAction: (a: PriorityAction) => Promise<void>; onOpen?: (p: Priority) => void; grip?: ReactNode }) {
-  const [mode, setMode] = useState<"doing" | "later" | null>(null);
+  const [mode, setMode] = useState<"done" | "doing" | "later" | null>(null);
   const [picking, setPicking] = useState(false); // the four severity choices, opened from the chip
   const [more, setMore] = useState(false); // the ⋮ menu
   const [busy, setBusy] = useState(false);
@@ -330,7 +325,9 @@ function Card({ p, onAction, onOpen, grip }: { p: Priority; onAction: (a: Priori
   // "Deadline: submit…" → "Submit…": the chip and "Complete by" already say it's a deadline.
   const title = p.title.replace(/^(deadline|due)\s*[:–-]\s*/i, "").replace(/^./, (ch) => ch.toUpperCase());
   const when = p.allDay ? `${day(due, now)}, all day` : `${day(due, now)}, ${clock(due)}`;
-  const openLabel = p.calendarId === "todo" || p.calendarId.startsWith("tasks~") ? "Open to-do" : "Open day";
+  const isTodo = p.calendarId === "todo" || p.calendarId.startsWith("tasks~");
+  const openLabel = isTodo ? "Open to-do" : "Open day";
+  const [sourceLabel, sourceColor] = SOURCE_TAG[isTodo ? "todo" : "event"];
 
   const btn = "rounded-full px-2.5 py-1 text-xs transition-colors disabled:opacity-50";
   const tag = "inline-block min-w-[4.5rem] whitespace-nowrap rounded-full border px-2 py-0.5 text-center text-[11px] font-semibold";
@@ -344,7 +341,8 @@ function Card({ p, onAction, onOpen, grip }: { p: Priority; onAction: (a: Priori
           type="checkbox"
           checked={done}
           disabled={busy}
-          onChange={(e) => act({ action: e.target.checked ? "done" : "open" })}
+          // Ticking asks first (a slip of the finger shouldn't finish it); un-ticking puts it back at once.
+          onChange={(e) => (e.target.checked ? setMode("done") : act({ action: "open" }))}
           aria-label={`Done: ${title}`}
           className="mt-0.5 size-5 shrink-0 cursor-pointer accent-[var(--ink)]"
         />
@@ -401,20 +399,21 @@ function Card({ p, onAction, onOpen, grip }: { p: Priority; onAction: (a: Priori
             <span className="size-2 rounded-full" style={{ background: c }} aria-hidden />
             {SEVERITY_LABEL[p.severity]}
           </button>
-          <span className={tag} style={tagStyle(KIND_COLOR[p.category])}>
-            {CATEGORY_LABEL[p.category]}
+          <span className={tag} style={tagStyle(sourceColor)}>
+            {sourceLabel}
           </span>
           <span className={tag} style={tagStyle(done ? "var(--sev-low)" : p.status === "stuck" ? "var(--sev-critical)" : "var(--muted)")}>
             {STATE_LABEL[p.status]}
           </span>
-          <span className="ml-auto @[44rem]:ml-1">
-            {/* None for a to-do from an email: its summary is on the card instead. */}
-            {!p.link && onOpen && (
-              <button type="button" onClick={() => onOpen(p)} className={openCls}>
+          {/* None for a to-do from an email: its summary is on the card instead. In the narrow card always a line of its
+              own under the tags, full width, so it sits in the same place on every card. */}
+          {!p.link && onOpen && (
+            <span className="mt-0.5 basis-full @[44rem]:mt-0 @[44rem]:ml-1 @[44rem]:basis-auto">
+              <button type="button" onClick={() => onOpen(p)} className={`${openCls} w-full @[44rem]:w-auto`}>
                 {openLabel}
               </button>
-            )}
-          </span>
+            </span>
+          )}
         </div>
 
         {/* Move and ⋮: top right, beside the title (at the far right when there is room). */}
@@ -549,6 +548,19 @@ function Card({ p, onAction, onOpen, grip }: { p: Priority; onAction: (a: Priori
                 className="overflow-hidden"
               >
                 <div className="mt-3 rounded-xl bg-ink/[0.04] p-3 text-xs">
+                  {mode === "done" && (
+                    <>
+                      <p>Is it actually finished or submitted?</p>
+                      <div className="mt-2 flex gap-1.5">
+                        <button type="button" disabled={busy} onClick={() => act({ action: "done" })} className={`${btn} bg-ink font-medium text-paper`}>
+                          Yes, it&apos;s done
+                        </button>
+                        <button type="button" onClick={() => setMode(null)} className={`${btn} border border-line bg-surface`}>
+                          Not yet
+                        </button>
+                      </div>
+                    </>
+                  )}
                   {mode === "doing" && (
                     <>
                       <p>How long will it take? I&apos;ll check back then.</p>
@@ -587,9 +599,11 @@ function Card({ p, onAction, onOpen, grip }: { p: Priority; onAction: (a: Priori
                     ) : (
                       <p style={{ color: "var(--sev-critical)" }}>Too close to the deadline to put off. Start now.</p>
                     ))}
-                  <button type="button" onClick={() => setMode(null)} className={`${btn} mt-2 text-muted hover:text-ink`}>
-                    Cancel
-                  </button>
+                  {mode !== "done" && (
+                    <button type="button" onClick={() => setMode(null)} className={`${btn} mt-2 text-muted hover:text-ink`}>
+                      Cancel
+                    </button>
+                  )}
                 </div>
               </motion.div>
             )}
