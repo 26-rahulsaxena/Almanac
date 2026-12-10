@@ -44,7 +44,7 @@ export type Priority = {
 // The calendarId of a to-do from an email in Priorities (its eventId is the to-do's id).
 export const TODO = "todo";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-type MailTodo = { id: string; title: string; minutes: number; due_at: Date; sender: string | null; sender_email: string | null; mail_link: string; summary: string | null; task_id: string | null; calendar_id: string | null; event_id: string | null; sender_group: Who | null; checklist: CheckItem[] };
+type MailTodo = { id: string; title: string; minutes: number; due_at: Date; sender: string | null; sender_email: string | null; mail_link: string; done: boolean; summary: string | null; task_id: string | null; calendar_id: string | null; event_id: string | null; sender_group: Who | null; checklist: CheckItem[] };
 
 // The to-do a Priorities item is (a "where" condition): the email to-do itself, or the to-do booked as that event.
 export const todoOf = (calendarId: string, eventId: string) =>
@@ -97,15 +97,15 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
     // Unbooked to-dos are rated in the same AI request, for What now? and Today (they aren't listed here).
     sql<{ id: string; title: string; minutes: number; due_at: Date | null; sender: string | null; sender_email: string | null }[]>`
       select id, title, minutes, due_at, sender, sender_email from todos where user_id = ${userId} and not done and event_id is null`,
-    // To-dos from email are listed, overdue ones too, until done.
+    // To-dos from email are listed, overdue ones too, until done; done in the last week too, for the Done list.
     sql<MailTodo[]>`
-      select id, title, minutes, due_at, sender, sender_email, mail_link, task_id, calendar_id, event_id, sender_group, checklist,
+      select id, title, minutes, due_at, sender, sender_email, mail_link, task_id, calendar_id, event_id, sender_group, checklist, done,
         -- The email the to-do came from (same Gmail conversation, the same title first): its summary, or the words that asked.
         (select case when f.summary <> '' then f.summary when f.quote <> '' then '“' || f.quote || '”' end from mail_finds f
           where f.user_id = todos.user_id and todos.mail_link like '%/' || coalesce(f.thread_id, f.message_id)
           order by f.title = todos.title desc limit 1) as summary
       from todos
-      where user_id = ${userId} and not done and mail_link is not null and due_at < ${until}`,
+      where user_id = ${userId} and (not done or done_at > ${new Date(+now - 7 * 86_400_000)}) and mail_link is not null and due_at < ${until}`,
     sql<{ priority_order: string[]; hours: Hours | null }[]>`select priority_order, profile->'hours' as hours from users where id = ${userId}`,
     importantPeople(userId),
   ]);
@@ -139,8 +139,9 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       const item = { ...e, calendarName: calendarName.get(e.calendarId), guests: e.attendees?.filter((a) => !a.self).length, kind: kinds.get(titleKey(e.title)) };
       const declined = e.attendees?.find((a) => a.self)?.responseStatus === "declined";
       const due = dueAt(e, timeZone);
-      // Out of office and focus time are about your availability, not tasks to rank; a completed Google Task is done.
-      if (declined || e.away || e.done || due <= now || !isTracked(item, s?.is_deadline ?? null)) return [];
+      // Out of office and focus time are about your availability, not tasks to rank; a completed Google Task is listed as
+      // done.
+      if (declined || e.away || due <= now || !isTracked(item, s?.is_deadline ?? null)) return [];
       const person = e.attendees?.map((a) => (a.self ? undefined : personOf(a.email, a.displayName))).find(Boolean);
       const vip = person?.role;
       const rule = suggest(item, due, now);
@@ -149,7 +150,7 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       const reason = vip ? `With your ${vip} · ${rule.reason}` : rule.reason;
       if (+due > near && category !== "deadline" && !e.calendarId.startsWith(TASKS) && s?.is_deadline !== true) return [];
       const chosen = ruleOf.get(titleKey(e.title)) ?? null;
-      const status = s?.status ?? "open";
+      const status = e.done ? "done" : (s?.status ?? "open");
       const cal = item.calendarName;
       if (status !== "done") {
         toRate.push({ key, title: e.title, due: due.toISOString(), end: e.allDay ? null : e.end, allDay: e.allDay, deadline: category === "deadline", guests: item.guests ?? 0, calendar: cal && !cal.includes("@") ? cal : undefined, vip });
@@ -187,7 +188,7 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
     const vip = person?.role;
     const suggested = vip ? up(mailSeverity(t.due_at, now), 1) : mailSeverity(t.due_at, now);
     const from = vip ? `From your ${vip}` : "From your email"; // the card shows who sent it
-    if (!t.event_id) work.set(key, t.minutes);
+    if (!t.event_id && !t.done) work.set(key, t.minutes);
     list.push({
       key,
       calendarId: TODO,
@@ -202,7 +203,7 @@ export async function loadPriorities(userId: string, timeZone: string, hidden: s
       severity: effective(suggested, chosen, s?.later_count ?? 0),
       chosen,
       manual: s?.is_deadline ?? null,
-      status: s?.status === "done" ? "open" : (s?.status ?? "open"), // done in Priorities but un-ticked in the to-do list
+      status: t.done ? "done" : s?.status === "done" ? "open" : (s?.status ?? "open"), // done in Priorities but un-ticked in the to-do list: open
       nextCheck: s?.next_check_at?.toISOString() ?? null,
       laterCount: s?.later_count ?? 0,
       vip,

@@ -330,7 +330,8 @@ function Card({ p, onAction, onOpen, grip }: { p: Priority; onAction: (a: Priori
   const [sourceLabel, sourceColor] = SOURCE_TAG[isTodo ? "todo" : "event"];
 
   const btn = "rounded-full px-2.5 py-1 text-xs transition-colors disabled:opacity-50";
-  const tag = "inline-block min-w-[4.5rem] whitespace-nowrap rounded-full border px-2 py-0.5 text-center text-[11px] font-semibold";
+  // In the narrow card the three share the line evenly, as wide together as Open under them.
+  const tag = "inline-block min-w-[4.5rem] flex-1 @[44rem]:flex-none whitespace-nowrap rounded-full border px-2 py-0.5 text-center text-[11px] font-semibold";
   const openCls = "inline-block min-w-[6.5rem] whitespace-nowrap rounded-lg border border-ink/20 bg-surface px-2.5 py-1 text-center text-xs font-semibold transition-colors hover:bg-ink/5";
   const item = "block w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-ink/5";
   return (
