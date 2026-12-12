@@ -324,7 +324,8 @@ export const waitingFinds = (userId: string, status: "waiting" | "dismissed" = "
         select 1 from users u where u.id = mail_finds.user_id and (cardinality(u.active_accounts) = 0 or exists (
           select 1 from google_accounts g where g.id = any(u.active_accounts)
             and (g.email = mail_finds.account_email or (mail_finds.account_email is null and g.is_main)))))
-    order by p.role is null, start_at`;
+    order by no_due, start_at -- earliest date first; with no deadline given (no date shown) last
+  `;
 
 // "Stop showing mail from this sender": their mail isn't read any more, and what's waiting from them goes to Skipped.
 export async function muteSender(userId: string, findId: string) {
