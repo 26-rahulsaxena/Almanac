@@ -22,6 +22,8 @@ export async function GET(req: Request) {
 
 // POST /api/mail {id, action: "unwait"} → a sent email you no longer wait on leaves that list (answers with it).
 // POST /api/mail {id, action: "restore"} → a skipped one goes back on the waiting list (answers with that list).
+// POST /api/mail {id, action: "done"} → you already did it: off the list, nothing added, and it counts as work you want
+// (like Add) for what Almanac looks for next time; answers with the fresh list.
 // POST /api/mail {id, action: "add" | "dismiss", start?: ISO, invite?: boolean} → answers with the fresh list. invite:
 // send the sender a calendar invite (meetings and calls). start: the time you
 // picked, in place of the one Almanac suggested: a meeting or call keeps its length; a deadline or request is due then.
@@ -36,7 +38,7 @@ export async function POST(req: Request) {
     await unmuteSender(u.id, b.email);
     return Response.json(await mutedSenders(u.id));
   }
-  if (!UUID.test(b?.id ?? "") || !["add", "dismiss", "restore", "unwait", "group", "mute", "for"].includes(b?.action)) return fail("Invalid request");
+  if (!UUID.test(b?.id ?? "") || !["add", "dismiss", "done", "restore", "unwait", "group", "mute", "for"].includes(b?.action)) return fail("Invalid request");
   // { action: "mute", id }: stop showing mail from this card's sender (answers with the fresh list).
   if (b.action === "mute") {
     if (!(await muteSender(u.id, b.id))) return fail("This email has no sender address to remember.");
@@ -57,6 +59,11 @@ export async function POST(req: Request) {
   if (b.action === "unwait") {
     await sql`update mail_waiting set status = 'dismissed' where id = ${b.id} and user_id = ${u.id}`;
     return Response.json(await waitingReplies(u.id));
+  }
+  if (b.action === "done") {
+    const [f] = await sql`update mail_finds set status = 'added' where id = ${b.id} and user_id = ${u.id} and status = 'waiting' returning id`;
+    const list = await waitingFinds(u.id);
+    return f ? Response.json(list) : Response.json({ error: "That's already been answered. The list has been refreshed.", list }, { status: 409 });
   }
   if (b.action === "restore") {
     await sql`update mail_finds set status = 'waiting' where id = ${b.id} and user_id = ${u.id} and status = 'dismissed' and start_at > now()`;

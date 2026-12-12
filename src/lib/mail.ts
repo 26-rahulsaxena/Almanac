@@ -9,7 +9,7 @@ import { askJson, hasAi } from "./ai";
 import { listCalendars, type Cal } from "./calendar";
 import { sql } from "./db";
 import { GoogleError, googleAs, type GoogleAccount } from "./google";
-import { forReader, gmailLink, header, linksOf, parseFinds, prompt, readerLine, sameRole, senderEmail, senderName, invite, SYSTEM, type Past, textOf, whenOf, type Find, type Kind, type Mail, type Part, type Who, batchTitle, joinStep, senders, type CheckItem } from "./mail-parse";
+import { forReader, gmailLink, header, linksOf, parseFinds, prompt, readerLine, sameRole, senderEmail, senderName, noReply, invite, SYSTEM, textOf, whenOf, type Find, type Kind, type Mail, type Part, type Who, batchTitle, joinStep, senders, type CheckItem } from "./mail-parse";
 export { batchTitle, type CheckItem };
 import { profileLine } from "./profile";
 import { midnightIn } from "./reminders";
@@ -130,7 +130,8 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
   const mails: Mail[] = [];
   for (const id of fresh) {
     const m = await googleAs<{ id: string; threadId: string; internalDate: string; payload: Part }>(inbox, `${GMAIL}/messages/${id}?format=full`);
-    if (invite(m.payload) || muted.has(senderEmail(header(m.payload, "From")) ?? "")) continue;
+    const from = senderEmail(header(m.payload, "From"));
+    if (invite(m.payload) || muted.has(from ?? "") || noReply(from)) continue; // no-reply mail is left alone
     const text = textOf(m.payload);
     if (text) mails.push({ id: m.id, thread: m.threadId, from: header(m.payload, "From"), subject: header(m.payload, "Subject").slice(0, 200), sent: new Date(+m.internalDate), text, links: linksOf(m.payload) });
   }
@@ -153,23 +154,13 @@ async function scanInbox(u: MailUser, inbox: Inbox, now: Date, older?: { page?: 
     const e = senderEmail(from);
     return e && fixed.has(e) ? (fixed.get(e) ?? null) : who;
   };
-  // Cards you answered lately: what you kept and turned down teaches the AI what work you want. In Automatic mode
-  // finds are added without you, so only what you turned down counts.
-  const past = mails.length
-    ? (
-        await sql<{ title: string; sender: string; status: string }[]>`
-          select title, sender, status from mail_finds
-          where user_id = ${u.id} and (status = 'dismissed' or (status = 'added' and ${u.plan_mode} = 'ask'))
-          order by created_at desc limit 20`
-      ).map((p): Past => ({ title: p.title, sender: p.sender, kept: p.status === "added" }))
-    : [];
   const knownAs = me?.known_as ?? [];
   const notMe = me?.not_me ?? [];
   const about = readerLine(me?.name, me?.handles ?? [], profileLine(me?.profile), knownAs, notMe);
   const finds: { f: Find; m: Mail }[] = [];
   for (let i = 0; i < mails.length; i += BATCH) {
     const batch = mails.slice(i, i + BATCH);
-    const raw = await askJson(SYSTEM, prompt(batch, now, u.timezone, about, me?.groups ?? [], fixes, past), 60_000);
+    const raw = await askJson(SYSTEM, prompt(batch, now, u.timezone, about, me?.groups ?? [], fixes), 60_000);
     for (const f of parseFinds(raw, batch.length, now, u.timezone)) {
       const meantFor = forReader(f.meantFor, knownAs, notMe);
       if (meantFor !== false) finds.push({ f: { ...f, meantFor }, m: batch[f.mail] });

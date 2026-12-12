@@ -85,6 +85,9 @@ export function linksOf(p: Part) {
 
 // "Priya Shah <priya@x.com>" → "Priya Shah"
 // The sender's address ("Priya <Priya@x.com>" → "priya@x.com"), or null when there isn't a usable one.
+// An address nobody reads replies at (noreply@, no-reply@, jobalerts-noreply@, donotreply@…): alerts and marketing.
+export const noReply = (email: string | null) => !!email && /(^|[-_.+])(no|do[-_.]?not)[-_.]?reply([-_.+]|@)/.test(email.split("@")[0] + "@");
+
 export function senderEmail(from: string) {
   const a = (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
   return /^[^\s@<>",]+@[^\s@<>",]+\.[^\s@<>",]+$/.test(a) ? a : null;
@@ -107,7 +110,9 @@ Only real tasks: something concrete to do, hand in or attend, that the reader co
 expectations or conduct (be punctual, keep an eye on your email, follow the instructions, take part, take notes,
 represent us well), not tasks given to other people by name, and not steps to take only if something is wrong
 ("if this wasn't you, call us", "tell us if your record is wrong"). In an email to many people, take a task given to
-the reader, or one that everyone must hand in; skip the rest. The reader may be named in full, by first name, by an
+the reader, or one that everyone must hand in; skip the rest. A form, survey or feedback the reader is asked to
+fill in counts as a request, however politely asked ("please take a moment") and even when sent to everyone.
+The reader may be named in full, by first name, by an
 address name (e.g. a roll number) or by a role, as listed under "About the reader"; a name that only looks alike is
 someone else.
 Skip newsletters, adverts and offers, receipts and statements, OTPs and updates that only inform. Also skip things only
@@ -160,13 +165,10 @@ export function forReader(meantFor: string | null, knownAs: string[], notMe: str
   return knownAs.some((x) => sameRole(x, meantFor)) ? null : meantFor;
 }
 
-// A card the reader answered lately: kept (Add) or turned down (Not now).
-export type Past = { title: string; sender: string; kept: boolean };
-
 // about: who the reader is (readerLine); groups: the ones their earlier mail was sorted into;
-// fixes: senders whose group the reader set themself ("" = none).
-// past: cards they answered lately, newest first, to learn what work they want.
-export function prompt(mails: Mail[], now: Date, timeZone: string, about = "", groups: string[] = [], fixes: { email: string; group: string }[] = [], past: Past[] = []) {
+// fixes: senders whose group the reader set themself ("" = none). What the reader did with earlier cards is left
+// out on purpose: it made the same email a task for one reader and not for another.
+export function prompt(mails: Mail[], now: Date, timeZone: string, about = "", groups: string[] = [], fixes: { email: string; group: string }[] = []) {
   return [
     `Reader's time zone: ${timeZone}. Now: ${toLocal(now, timeZone)} (${weekday(now, timeZone)}).`,
     ...(about ? [`About the reader: ${about}`] : []),
@@ -175,12 +177,6 @@ export function prompt(mails: Mail[], now: Date, timeZone: string, about = "", g
       ? [
           "The reader's corrections (follow them, and learn from them how the groups' addresses and signatures differ, " +
             `for other senders): ${fixes.map((f) => `${f.email} → ${f.group || "no group"}`).join("; ")}.`,
-        ]
-      : []),
-    ...(past.length
-      ? [
-          "What the reader did with recent cards (learn what work and which senders they want; a turned-down one may " +
-            `only have been bad timing): ${past.map((p) => `${p.kept ? "kept" : "turned down"} "${p.title}" from ${p.sender}`).join("; ")}.`,
         ]
       : []),
     ...mails.map((m, i) => `--- Email ${i + 1}\nFrom: ${m.from}\nSent: ${toLocal(m.sent, timeZone)} (${weekday(m.sent, timeZone)})\nSubject: ${m.subject}\n\n${m.text}`),

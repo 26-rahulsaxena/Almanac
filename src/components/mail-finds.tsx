@@ -87,7 +87,7 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
     if (list) onCount?.(list.length);
   }, [list, onCount]);
 
-  async function answer(id: string, action: "add" | "dismiss", start?: string, invite?: boolean) {
+  async function answer(id: string, action: "add" | "dismiss" | "done", start?: string, invite?: boolean) {
     setBusy(id);
     setError(null);
     try {
@@ -334,6 +334,10 @@ export function MailFinds({ version, onCalendarChange, inDialog, onCount }: { ve
                 </button>
                 <button type="button" disabled={!!busy} onClick={() => answer(f.id, "dismiss")} className="rounded-full border border-line px-3 py-1 text-xs hover:border-ink/40 disabled:opacity-50">
                   Not now
+                </button>
+                {/* Already did it: the card goes, nothing is added. */}
+                <button type="button" disabled={!!busy} onClick={() => answer(f.id, "done")} className="rounded-full border border-line px-3 py-1 text-xs hover:border-ink/40 disabled:opacity-50">
+                  Done
                 </button>
                 {/* Undone in Settings → Read my email. */}
                 {f.sender_email && (

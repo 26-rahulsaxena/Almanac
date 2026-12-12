@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchTitle, forReader, invite, joinStep, linksOf, parseFinds, prompt, readerLine, senderEmail, senderName, senders, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
+import { batchTitle, forReader, invite, joinStep, linksOf, parseFinds, prompt, readerLine, senderEmail, senderName, noReply, senders, skip, textOf, whenOf, type Find, type Part } from "./mail-parse";
 
 const TZ = "Asia/Kolkata";
 const now = new Date("2026-11-12T11:20:00+05:30"); // Thursday
@@ -96,11 +96,6 @@ describe("checking the AI's answer", () => {
     expect(parseFinds({ finds: [{ ...req, for: "Class reps" }] }, 1, now, TZ)[0].meantFor).toBe("Class reps");
     expect(parseFinds({ finds: [{ ...req, for: "null" }] }, 1, now, TZ)[0].meantFor).toBeNull();
   });
-  it("cards the reader kept or turned down lately go to the AI", () => {
-    const p = prompt([], now, TZ, "", [], [], [{ title: "Send brief", sender: "Placement Cell", kept: true }, { title: "Mark attendance", sender: "Admin", kept: false }]);
-    expect(p).toContain('kept "Send brief" from Placement Cell; turned down "Mark attendance" from Admin.');
-    expect(prompt([], now, TZ)).not.toContain("recent cards");
-  });
 });
 
 describe("when it goes on the calendar", () => {
@@ -144,5 +139,12 @@ describe("alike requests on one to-do", () => {
     const items = [1, 2, 3].map((n) => ({ text: `Step ${n}`, from: `P${n}`, link: null, done: n === 1 }));
     expect(batchTitle("Sign forms", items)).toBe("Sign forms (2)");
     expect(senders(joinStep({ ...first, checklist: items }, { text: "x", from: "P4", link: null, done: false }))).toBe("P1, P2 +2");
+  });
+});
+
+describe("noReply", () => {
+  it("knows addresses nobody reads replies at", () => {
+    for (const e of ["noreply@x.com", "no-reply@x.com", "jobalerts-noreply@linkedin.com", "donotreply@x.in", "do-not-reply@x.in", "no_reply.alerts@x.com"]) expect(noReply(e)).toBe(true);
+    for (const e of ["programoffice@fiib.edu.in", "renoreply@x.com", "reply@x.com", "nora@x.com", null]) expect(noReply(e)).toBe(false);
   });
 });

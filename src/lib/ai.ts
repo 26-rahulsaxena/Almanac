@@ -33,6 +33,7 @@ export async function askJson(system: string, user: string, timeoutMs = 30_000):
       body: JSON.stringify({
         model: process.env.AI_MODEL || "openai/gpt-oss-120b",
         response_format: { type: "json_object" },
+        temperature: 0, // the same email gets the same answer every time, for every reader
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
