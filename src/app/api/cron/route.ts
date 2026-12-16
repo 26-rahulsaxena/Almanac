@@ -10,6 +10,7 @@ import { coachToday, coachWeek } from "@/lib/coach-data";
 import { checkinText, loadPriorities, TODO } from "@/lib/priorities";
 import { doNowText, splitNow } from "@/lib/priority";
 import { followUps } from "@/lib/follow-up";
+import { watchInboxes } from "@/lib/gmail-push";
 import latest from "@/lib/android-build.json";
 import { appOrigin, FCM_PREFIX, sendHeld, sendPush } from "@/lib/push";
 import { dueReminders } from "@/lib/reminders";
@@ -91,6 +92,7 @@ export async function GET(req: Request) {
 
   const planned = await autoPlanUsers();
   const updates = await announceAppUpdate();
+  await watchInboxes().catch((err) => console.error("Gmail watch failed:", err));
   const mail = await scanAll(now).catch((err) => (console.error("Reading mail failed:", err), 0));
   const followed = await followUps().catch((err) => (console.error("Follow-ups failed:", err), 0));
 

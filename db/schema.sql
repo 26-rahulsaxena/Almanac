@@ -472,3 +472,9 @@ alter table people add column if not exists mail_muted boolean not null default 
 alter table mail_finds add column if not exists meant_for text; -- no people column of this name (mail_finds joins people)
 alter table users add column if not exists known_as text[] not null default '{}';
 alter table users add column if not exists not_me text[] not null default '{}';
+
+-- Gmail says when new mail arrives (Google Cloud Pub/Sub → /api/gmail-push), so inboxes aren't read every minute:
+-- each inbox's watch lasts 7 days (renewed by the minute job a day before it ends), and a push marks its user's mail
+-- wanted, which the minute job then reads.
+alter table google_accounts add column if not exists gmail_watch_until timestamptz;
+alter table users add column if not exists mail_wanted_at timestamptz;

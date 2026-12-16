@@ -1,4 +1,4 @@
-// "Read my email": every minute, new mail in the inbox (not Promotions or Social) is read by the AI for meetings, calls, deadlines
+// "Read my email": new mail in the inbox (not Promotions or Social), when Gmail says it arrived (gmail-push.ts) or else every minute, is read by the AI for meetings, calls, deadlines
 // and requests (work asked of you). In Ask-first mode these wait in "Found in your email" for Add / Not now; in
 // Automatic mode they go straight onto the calendar (meetings and calls as events, the rest as to-dos). Never
 // invites anyone by itself.
@@ -9,6 +9,7 @@ import { askJson, hasAi } from "./ai";
 import { listCalendars, type Cal } from "./calendar";
 import { sql } from "./db";
 import { GoogleError, googleAs, type GoogleAccount } from "./google";
+import { gmailPush } from "./gmail-push";
 import { forReader, gmailLink, header, linksOf, parseFinds, prompt, readerLine, sameRole, senderEmail, senderName, noReply, invite, SYSTEM, textOf, whenOf, type Find, type Kind, type Mail, type Part, type Who, batchTitle, joinStep, senders, type CheckItem } from "./mail-parse";
 export { batchTitle, type CheckItem };
 import { profileLine } from "./profile";
@@ -43,11 +44,13 @@ const NO_DUE_DAYS = 3; // a request with no deadline counts only from an email t
 // read this minute), each claimed so two minute-jobs never read the same mail twice. since: when it was last checked.
 export async function scanAll(now = new Date()) {
   if (!hasAi()) return 0;
+  // With Gmail push, read when it said mail arrived, plus every 30 min in case a push was lost; without, every
+  // minute-job (50 s, as runs land a hair under a minute apart). The AI only runs when there's new mail.
+  const every = gmailPush() ? "30 minutes" : "50 seconds";
   const due = await sql<MailUser[]>`
     with due as (
       select u.id, u.mail_checked_at as since from users u
-      -- every minute-job (50 s, as runs land a hair under a minute apart); the AI only runs when there's new mail
-      where u.mail_on and (u.mail_checked_at is null or u.mail_checked_at < now() - interval '50 seconds')
+      where u.mail_on and (u.mail_checked_at is null or u.mail_wanted_at > u.mail_checked_at or u.mail_checked_at < now() - ${every}::interval)
         and exists (select 1 from google_accounts t where t.user_id = u.id and t.broken_at is null and t.scope like ${MAIL_READ})
       for update skip locked
     )
