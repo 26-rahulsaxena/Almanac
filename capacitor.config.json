@@ -4,7 +4,7 @@
   "webDir": "android-web",
   "appendUserAgent": "AlmanacAndroid/6",
   "server": {
-    "url": "https://almanac-tau-orcin.vercel.app"
+    "url": "https://almanac-woad-ten.vercel.app"
   },
   "backgroundColor": "#1d1b18"
 }

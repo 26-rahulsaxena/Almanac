@@ -349,7 +349,7 @@ function AppUpdate() {
         It downloads in your browser. Open the file to install; it updates in place and you stay signed in. When a new
         version is out, you&rsquo;ll get a notification.
       </p>
-      {error && <p className="mt-2 text-sm text-[var(--cat-1)]">Couldn&rsquo;t open the download. Go to almanac-tau-orcin.vercel.app/download instead.</p>}
+      {error && <p className="mt-2 text-sm text-[var(--cat-1)]">Couldn&rsquo;t open the download. Go to almanac-woad-ten.vercel.app/download instead.</p>}
     </>
   );
 }

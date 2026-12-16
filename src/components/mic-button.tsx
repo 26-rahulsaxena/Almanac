@@ -47,7 +47,7 @@ export function MicButton({ onText, onEnd, onError, onListening }: { onText: (t:
   }
 
   function toggle() {
-    if (isAndroidApp() && !appCanListen()) return onError("To talk instead of typing, install the new version of the app from almanac-tau-orcin.vercel.app/download.");
+    if (isAndroidApp() && !appCanListen()) return onError("To talk instead of typing, install the new version of the app from almanac-woad-ten.vercel.app/download.");
     if (isAndroidApp()) return listening ? undefined : listenInApp();
     if (rec.current) return rec.current.stop();
     const R = speech();

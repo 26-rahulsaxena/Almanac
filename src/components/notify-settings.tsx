@@ -126,7 +126,7 @@ export const PUSH_HELP: Record<Exclude<PushState, "on">, string> = {
   "ios-install": "To get reminders on iPhone, add Almanac to your Home Screen: tap Share, then “Add to Home Screen”, and open it from there.",
   get unsupported() {
     return isAndroidApp()
-      ? "This version of the app can't get reminders. Install the new version from almanac-tau-orcin.vercel.app/download."
+      ? "This version of the app can't get reminders. Install the new version from almanac-woad-ten.vercel.app/download."
       : "This browser can't show reminders. Use Chrome, Edge or Safari.";
   },
 };

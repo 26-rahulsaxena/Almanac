@@ -58,7 +58,10 @@ export async function sendFcm(token: string, payload: object): Promise<"ok" | "g
     });
     if (res.ok) return "ok";
     if (res.status === 404) return "gone";
-    console.error("Push failed (app)", res.status, (await res.text()).slice(0, 300));
+    const body = await res.text();
+    // A phone with an app from an earlier Firebase project: that token can never work here.
+    if (res.status === 403 && body.includes("SENDER_ID_MISMATCH")) return "gone";
+    console.error("Push failed (app)", res.status, body.slice(0, 300));
     return "error";
   } catch (err) {
     console.error("Push failed (app)", err);
